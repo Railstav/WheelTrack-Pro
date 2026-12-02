@@ -440,6 +440,7 @@ button, input, select, textarea { font-family: inherit; }
 .chip-warn { background: var(--amber-tint); color: var(--warning); border: 1px solid var(--amber-border); }
 .chip-crit { background: var(--error-tint); color: var(--error); border: 1px solid var(--error-border); }
 .chip-info { background: var(--cyan-tint); color: var(--primary); border: 1px solid var(--cyan-border); }
+.chip-nodata { background: var(--surface-container); color: var(--on-surface-variant); border: 1px dashed var(--outline); }
 
 /* Tables */
 .table-scroll {
@@ -583,6 +584,7 @@ table.data-table .num-col {
 .wheel-node:hover { transform: translateY(-1px); }
 .wheel-node.life-warn { border: 1.5px solid var(--wheel-warn-border); box-shadow: var(--wheel-warn-glow); }
 .wheel-node.life-crit { border: 1.5px solid var(--wheel-crit-border); box-shadow: var(--wheel-crit-glow); }
+.wheel-node.life-nodata { border: 1.5px dashed var(--outline); background: var(--surface-container-low); opacity: 0.85; }
 .wheel-node.is-selected { box-shadow: var(--wheel-selected-ring); border-color: var(--primary); }
 .wheel-node.life-warn.is-selected { box-shadow: var(--wheel-selected-ring), var(--wheel-warn-glow); border-color: var(--wheel-warn-border); }
 .wheel-node.life-crit.is-selected { box-shadow: var(--wheel-selected-ring), var(--wheel-crit-glow); border-color: var(--wheel-crit-border); }
@@ -778,7 +780,7 @@ table.data-table .num-col {
       <button type="button" class="btn btn-sm" onclick="openSheetsModal()">Google Sheets / Drive</button>
       <button type="button" class="btn btn-sm" onclick="exportJsonBackup()">Exportar JSON</button>
       <button type="button" class="btn btn-sm" onclick="triggerImportJson()">Importar JSON</button>
-      <button type="button" class="btn btn-sm btn-warning" id="btn-reset-data" onclick="handleResetFleetData(this)">Restaurar Flota</button>
+      <button type="button" class="btn btn-sm btn-warning" id="btn-reset-data" onclick="handleResetFleetData(this)" title="Vacía todas las mediciones e históricos para empezar desde 0 con datos reales">Poner Flota a 0</button>
       <input type="file" id="json-file-input" accept=".json,application/json" class="hidden-input" onchange="handleImportJsonFile(event)">
     </div>
   </header>
@@ -829,6 +831,7 @@ table.data-table .num-col {
               <option value="CRIT">Crítico / Inmovilizar</option>
               <option value="WARN">Alerta Preventiva</option>
               <option value="OK">Conforme (OK)</option>
+              <option value="NODATA">Sin datos (Pendiente)</option>
             </select>
           </div>
           <div class="field-group">
@@ -1059,6 +1062,7 @@ table.data-table .num-col {
               <option value="CRIT">Crítico (≤ 5.000 km / Límite)</option>
               <option value="WARN">Alerta (≤ 15.000 km)</option>
               <option value="OK">Normal (&gt; 15.000 km)</option>
+              <option value="NODATA">Sin datos (Pendiente)</option>
             </select>
           </div>
           <div class="field-group">
@@ -1475,7 +1479,7 @@ const FLEET_BLUEPRINT = [
 
 let appState = {
   activeTab: `flota`,
-  activeUnitId: `8.106`,
+  activeUnitId: `8.101`,
   selectedWheelKey: null,
   fleetSort: { key: `status`, dir: `asc` },
   units: []
@@ -1494,63 +1498,32 @@ let parsedEamCache = null;
 let chartInstances = { dia: null, sdQr: null, disp: null };
 let toastTimer = null;
 
+function isNum(v) {
+  return typeof v === 'number' && Number.isFinite(v);
+}
 function round1(v) { return Math.round(Number(v) * 10) / 10; }
 function round2(v) { return Math.round(Number(v) * 100) / 100; }
 function formatNum(v, dec = 1) {
-  if (!Number.isFinite(v)) return `--`;
+  if (!isNum(v)) return `--`;
   return v.toFixed(dec).replace('.', ',');
+}
+function formatMm(v, dec = 1) {
+  return isNum(v) ? `${formatNum(v, dec)} mm` : `--`;
+}
+function formatKm(v) {
+  return isNum(v) ? `${Math.round(v).toLocaleString('es-ES')} km` : `--`;
 }
 function getCssToken(name) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
-function seededRand(seed) {
-  const x = Math.sin(seed * 9301 + 49297) * 233280;
-  return x - Math.floor(x);
+function hasWheelAnyData(w) {
+  return Boolean(w && (isNum(w.dia) || isNum(w.sd) || isNum(w.sh) || isNum(w.qr)));
 }
 
-function buildInitialFleetUnits() {
-  return FLEET_BLUEPRINT.map((bp, idx) => {
+/* Inicializador limpio para producción: 30 composiciones en estado SIN DATOS (a 0) */
+function buildEmptyFleetUnits() {
+  return FLEET_BLUEPRINT.map((bp) => {
     const r = SERIES_RULES[bp.series];
-    const seedBase = idx + 11;
-    let baseDia = r.diaNom - 10 - seededRand(seedBase) * 14;
-    let baseSd = r.sdNom - 1.5 - seededRand(seedBase + 3) * 1.6;
-    let baseSh = r.shNom + 1.1 + seededRand(seedBase + 5) * 1.2;
-    let baseQr = r.qrNom - 0.6 - seededRand(seedBase + 7) * 0.9;
-    let kmNow = 148000 + Math.round(seededRand(seedBase + 9) * 165000 / 100) * 100;
-
-    if (bp.preset === `midlife`) {
-      baseDia = r.diaNom - 28 - seededRand(seedBase) * 6;
-      baseSd = r.sdWarn + 1.4 + seededRand(seedBase + 2) * 1.0;
-      baseSh = r.shNom + 1.8;
-      baseQr = 8.6;
-    } else if (bp.preset === `warn_sd`) {
-      baseDia = r.diaNom - 38;
-      baseSd = r.sdWarn + 0.6;
-      baseSh = r.shWarn - 0.3;
-      baseQr = 8.0;
-    } else if (bp.preset === `warn_qr`) {
-      baseDia = r.diaNom - 24;
-      baseSd = r.sdWarn + 1.2;
-      baseSh = r.shWarn - 0.6;
-      baseQr = r.qrMin + 0.6;
-    } else if (bp.preset === `warn_delta`) {
-      baseDia = r.diaNom - 18;
-      baseSd = r.sdWarn + 2.2;
-      baseSh = r.shNom + 1.6;
-      baseQr = 8.9;
-    } else if (bp.preset === `crit_life`) {
-      baseDia = r.diaMin + 5.2;
-      baseSd = r.sdWarn + 0.4;
-      baseSh = r.shMax - 0.8;
-      baseQr = r.qrMin + 0.6;
-      kmNow += 85000;
-    } else if (bp.preset === `crit_sd`) {
-      baseDia = r.diaMin + 18;
-      baseSd = r.sdMin - 0.3;
-      baseSh = r.shMax - 0.5;
-      baseQr = r.qrMin + 0.4;
-    }
-
     const cars = [];
     let globalAxle = 1;
     bp.cars.forEach((carLabel, cIdx) => {
@@ -1562,33 +1535,11 @@ function buildInitialFleetUnits() {
       for (let b = 1; b <= 2; b++) {
         const axles = [];
         for (let a = 1; a <= 2; a++) {
-          const wSeed = seedBase * 100 + cIdx * 20 + b * 5 + a;
-          let dR = round1(baseDia + (seededRand(wSeed) - 0.5) * 0.7);
-          let dL = round1(baseDia + (seededRand(wSeed + 1) - 0.5) * 0.7);
-          let sdR = round1(baseSd + (seededRand(wSeed + 2) - 0.5) * 0.4);
-          let sdL = round1(baseSd + (seededRand(wSeed + 3) - 0.5) * 0.4);
-          let shR = round1(baseSh + (seededRand(wSeed + 4) - 0.5) * 0.5);
-          let shL = round1(baseSh + (seededRand(wSeed + 5) - 0.5) * 0.5);
-          let qrR = round1(baseQr + (seededRand(wSeed + 6) - 0.5) * 0.4);
-          let qrL = round1(baseQr + (seededRand(wSeed + 7) - 0.5) * 0.4);
-
-          if (bp.preset === `warn_delta` && cIdx === 0 && b === 1 && a === 1) {
-            dR = round1(dL - (r.maxDeltaAxle + 0.4));
-          }
-          if (bp.preset === `crit_life` && cIdx === 1 && b === 1 && a === 1) {
-            dR = round1(r.diaMin + 4.2);
-            dL = round1(r.diaMin + 4.8);
-          }
-          if (bp.preset === `crit_sd` && cIdx === 0 && b === 2 && a === 1) {
-            sdR = round1(r.sdMin - 0.3);
-            shR = round1(r.shMax - 0.4);
-          }
-
           axles.push({
             axleNum: globalAxle,
-            dci: round1(r.dciNom + (seededRand(wSeed + 8) - 0.5) * 1.4),
-            R: { key: `C${cIdx}_B${b}_A${globalAxle}_R`, side: `D`, dia: dR, sd: sdR, sh: shR, qr: qrR },
-            L: { key: `C${cIdx}_B${b}_A${globalAxle}_L`, side: `I`, dia: dL, sd: sdL, sh: shL, qr: qrL }
+            dci: null,
+            R: { key: `C${cIdx}_B${b}_A${globalAxle}_R`, side: `D`, dia: null, sd: null, sh: null, qr: null },
+            L: { key: `C${cIdx}_B${b}_A${globalAxle}_L`, side: `I`, dia: null, sd: null, sh: null, qr: null }
           });
           globalAxle++;
         }
@@ -1597,62 +1548,57 @@ function buildInitialFleetUnits() {
       cars.push({ code: carLabel, plate: bp.plates[cIdx], suspended: false, bogies });
     });
 
-    const curStats = computeRawWheelStats(cars);
-    const spanKm = 42000;
-    const c1Dia = Math.min(r.diaNom, round1(curStats.minDia + 9.2));
-    const c2Dia = Math.min(r.diaNom, round1(curStats.minDia + 5.8));
-    const c3Dia = Math.min(r.diaNom, round1(curStats.minDia + 2.6));
-    const c1Sd = Math.min(r.sdNom, round1(curStats.minSd + 2.7));
-    const c2Sd = Math.min(r.sdNom, round1(curStats.minSd + 1.6));
-    const c3Sd = Math.min(r.sdNom, round1(curStats.minSd + 0.7));
-    const c1Qr = Math.min(r.qrNom, round1(curStats.minQr + 1.4));
-    const c2Qr = Math.min(r.qrNom, round1(curStats.minQr + 0.9));
-    const c3Qr = Math.min(r.qrNom, round1(curStats.minQr + 0.4));
-
-    const cycles = [
-      { date: `2026-02-12`, km: kmNow - spanKm, type: `DT`, minDia: c1Dia, avgDia: round1(c1Dia + 0.8), minSd: c1Sd, minQr: c1Qr, note: `Salida de torno programada / Ref. perfil` },
-      { date: `2026-05-18`, km: kmNow - Math.round(spanKm * 0.62), type: `CL`, minDia: c2Dia, avgDia: round1(c2Dia + 0.7), minSd: c2Sd, minQr: c2Qr, note: `Campaña en línea SFM` },
-      { date: `2026-08-24`, km: kmNow - Math.round(spanKm * 0.28), type: `PV`, minDia: c3Dia, avgDia: round1(c3Dia + 0.6), minSd: c3Sd, minQr: c3Qr, note: `Preventivo IM1 InforEAM` },
-      { date: `2026-11-24`, km: kmNow, type: `PV`, minDia: curStats.minDia, avgDia: curStats.avgDia, minSd: curStats.minSd, minQr: curStats.minQr, note: `Última lectura validada` }
-    ];
-
     return {
       id: bp.id,
       comp: bp.comp,
       series: bp.series,
-      km: kmNow,
+      km: 0,
       kmPerDay: r.defaultKmDay,
       cars,
-      cycles,
+      cycles: [],
       flatIncidents: []
     };
   });
 }
 
+function buildInitialFleetUnits() {
+  return buildEmptyFleetUnits();
+}
+
 function computeRawWheelStats(cars) {
-  let minDia = Infinity, sumDia = 0, count = 0, minSd = Infinity, minQr = Infinity, maxSh = -Infinity;
+  let minDia = Infinity, sumDia = 0, diaCount = 0;
+  let minSd = Infinity, minQr = Infinity, maxSh = -Infinity;
+  let measuredWheels = 0, totalWheels = 0;
+
   cars.forEach(c => {
     if (c.suspended) return;
     c.bogies.forEach(b => {
       b.axles.forEach(a => {
         [a.R, a.L].forEach(w => {
-          if (w.dia < minDia) minDia = w.dia;
-          if (w.sd < minSd) minSd = w.sd;
-          if (w.qr < minQr) minQr = w.qr;
-          if (w.sh > maxSh) maxSh = w.sh;
-          sumDia += w.dia;
-          count++;
+          totalWheels++;
+          if (hasWheelAnyData(w)) measuredWheels++;
+          if (isNum(w.dia)) {
+            if (w.dia < minDia) minDia = w.dia;
+            sumDia += w.dia;
+            diaCount++;
+          }
+          if (isNum(w.sd) && w.sd < minSd) minSd = w.sd;
+          if (isNum(w.qr) && w.qr < minQr) minQr = w.qr;
+          if (isNum(w.sh) && w.sh > maxSh) maxSh = w.sh;
         });
       });
     });
   });
+
   return {
-    minDia: round1(minDia),
-    avgDia: round1(sumDia / Math.max(1, count)),
-    minSd: round1(minSd),
-    minQr: round1(minQr),
-    maxSh: round1(maxSh),
-    wheelCount: count
+    minDia: diaCount > 0 ? round1(minDia) : null,
+    avgDia: diaCount > 0 ? round1(sumDia / diaCount) : null,
+    minSd: minSd !== Infinity ? round1(minSd) : null,
+    minQr: minQr !== Infinity ? round1(minQr) : null,
+    maxSh: maxSh !== -Infinity ? round1(maxSh) : null,
+    measuredWheels,
+    totalWheels,
+    wheelCount: totalWheels
   };
 }
 
@@ -1672,6 +1618,7 @@ function getAllUnitWheels(unit) {
 }
 
 function getWheelLifePct(wheel, rule) {
+  if (!wheel || !isNum(wheel.dia)) return null;
   const span = rule.diaNom - rule.diaMin;
   if (span <= 0) return 100;
   return Math.max(0, Math.min(100, ((wheel.dia - rule.diaMin) / span) * 100));
@@ -1680,21 +1627,36 @@ function getWheelLifePct(wheel, rule) {
 function evaluateWheelStatus(wheel, dci, rule) {
   const critReasons = [];
   const warnReasons = [];
+  const hasAny = hasWheelAnyData(wheel) || isNum(dci);
   const lifePct = getWheelLifePct(wheel, rule);
 
-  if (wheel.dia <= rule.diaMin) critReasons.push(`Ø ≤ ${rule.diaMin} mm`);
-  else if (lifePct <= 10 || wheel.dia <= rule.diaWarn) warnReasons.push(`Ø en precaución (${formatNum(lifePct, 0)}% vida)`);
+  if (!hasAny) {
+    return { level: `NODATA`, critReasons, warnReasons, lifePct: null };
+  }
 
-  if (wheel.sd < rule.sdMin) critReasons.push(`Sd < ${rule.sdMin} mm`);
-  else if (wheel.sd <= rule.sdWarn) warnReasons.push(`Sd cerca límite`);
+  if (isNum(wheel.dia)) {
+    if (wheel.dia <= rule.diaMin) critReasons.push(`Ø ≤ ${rule.diaMin} mm`);
+    else if ((isNum(lifePct) && lifePct <= 10) || wheel.dia <= rule.diaWarn) {
+      warnReasons.push(`Ø en precaución (${formatNum(lifePct, 0)}% vida)`);
+    }
+  }
 
-  if (wheel.sh >= rule.shMax) critReasons.push(`Sh ≥ ${rule.shMax} mm`);
-  else if (wheel.sh >= rule.shWarn) warnReasons.push(`Sh alto`);
+  if (isNum(wheel.sd)) {
+    if (wheel.sd < rule.sdMin) critReasons.push(`Sd < ${rule.sdMin} mm`);
+    else if (wheel.sd <= rule.sdWarn) warnReasons.push(`Sd cerca límite`);
+  }
 
-  if (wheel.qr <= rule.qrMin) critReasons.push(`qR ≤ ${rule.qrMin} mm`);
-  else if (wheel.qr <= rule.qrWarn) warnReasons.push(`qR acantilado`);
+  if (isNum(wheel.sh)) {
+    if (wheel.sh >= rule.shMax) critReasons.push(`Sh ≥ ${rule.shMax} mm`);
+    else if (wheel.sh >= rule.shWarn) warnReasons.push(`Sh alto`);
+  }
 
-  if (Number.isFinite(dci) && (dci < rule.dciMin || dci > rule.dciMax)) {
+  if (isNum(wheel.qr)) {
+    if (wheel.qr <= rule.qrMin) critReasons.push(`qR ≤ ${rule.qrMin} mm`);
+    else if (wheel.qr <= rule.qrWarn) warnReasons.push(`qR acantilado`);
+  }
+
+  if (isNum(dci) && (dci < rule.dciMin || dci > rule.dciMax)) {
     warnReasons.push(`DCI fuera de ${rule.dciMin}–${rule.dciMax}`);
   }
 
@@ -1705,7 +1667,7 @@ function evaluateWheelStatus(wheel, dci, rule) {
 function evaluateUnitDeltas(unit) {
   const r = SERIES_RULES[unit.series];
   const rows = [];
-  let maxAxle = 0, maxBogie = 0, maxCar = 0;
+  let maxAxle = null, maxBogie = null, maxCar = null;
   let allDias = [];
 
   unit.cars.forEach(car => {
@@ -1714,27 +1676,44 @@ function evaluateUnitDeltas(unit) {
     car.bogies.forEach(b => {
       let bogieDias = [];
       b.axles.forEach(a => {
-        const dAxle = round1(Math.abs(a.R.dia - a.L.dia));
-        if (dAxle > maxAxle) maxAxle = dAxle;
-        bogieDias.push(a.R.dia, a.L.dia);
-        carDias.push(a.R.dia, a.L.dia);
-        allDias.push(a.R.dia, a.L.dia);
-        const st = dAxle > r.maxDeltaAxle ? `CRIT` : dAxle > r.maxDeltaAxle * 0.8 ? `WARN` : `OK`;
-        rows.push({ scope: `Eje ${a.axleNum}`, detail: `${car.plate} · ${b.label}`, val: dAxle, limit: r.maxDeltaAxle, status: st });
+        if (isNum(a.R.dia)) { bogieDias.push(a.R.dia); carDias.push(a.R.dia); allDias.push(a.R.dia); }
+        if (isNum(a.L.dia)) { bogieDias.push(a.L.dia); carDias.push(a.L.dia); allDias.push(a.L.dia); }
+        if (isNum(a.R.dia) && isNum(a.L.dia)) {
+          const dAxle = round1(Math.abs(a.R.dia - a.L.dia));
+          if (maxAxle === null || dAxle > maxAxle) maxAxle = dAxle;
+          const st = dAxle > r.maxDeltaAxle ? `CRIT` : dAxle > r.maxDeltaAxle * 0.8 ? `WARN` : `OK`;
+          rows.push({ scope: `Eje ${a.axleNum}`, detail: `${car.plate} · ${b.label}`, val: dAxle, limit: r.maxDeltaAxle, status: st });
+        } else {
+          rows.push({ scope: `Eje ${a.axleNum}`, detail: `${car.plate} · ${b.label}`, val: null, limit: r.maxDeltaAxle, status: `NODATA` });
+        }
       });
-      const dBogie = round1(Math.max(...bogieDias) - Math.min(...bogieDias));
-      if (dBogie > maxBogie) maxBogie = dBogie;
-      const stB = dBogie > r.maxDeltaBogie ? `CRIT` : dBogie > r.maxDeltaBogie * 0.85 ? `WARN` : `OK`;
-      rows.push({ scope: `Bogie ${car.plate}-${b.bogieNum}`, detail: `Emparejamiento bogie`, val: dBogie, limit: r.maxDeltaBogie, status: stB });
+
+      if (bogieDias.length >= 2) {
+        const dBogie = round1(Math.max(...bogieDias) - Math.min(...bogieDias));
+        if (maxBogie === null || dBogie > maxBogie) maxBogie = dBogie;
+        const stB = dBogie > r.maxDeltaBogie ? `CRIT` : dBogie > r.maxDeltaBogie * 0.85 ? `WARN` : `OK`;
+        rows.push({ scope: `Bogie ${car.plate}-${b.bogieNum}`, detail: `Emparejamiento bogie`, val: dBogie, limit: r.maxDeltaBogie, status: stB });
+      } else {
+        rows.push({ scope: `Bogie ${car.plate}-${b.bogieNum}`, detail: `Emparejamiento bogie`, val: null, limit: r.maxDeltaBogie, status: `NODATA` });
+      }
     });
-    const dCar = round1(Math.max(...carDias) - Math.min(...carDias));
-    if (dCar > maxCar) maxCar = dCar;
-    const stC = dCar > r.maxDeltaCar ? `CRIT` : dCar > r.maxDeltaCar * 0.85 ? `WARN` : `OK`;
-    rows.push({ scope: `Coche ${car.plate}`, detail: `Mismo coche`, val: dCar, limit: r.maxDeltaCar, status: stC });
+
+    if (carDias.length >= 2) {
+      const dCar = round1(Math.max(...carDias) - Math.min(...carDias));
+      if (maxCar === null || dCar > maxCar) maxCar = dCar;
+      const stC = dCar > r.maxDeltaCar ? `CRIT` : dCar > r.maxDeltaCar * 0.85 ? `WARN` : `OK`;
+      rows.push({ scope: `Coche ${car.plate}`, detail: `Mismo coche`, val: dCar, limit: r.maxDeltaCar, status: stC });
+    } else {
+      rows.push({ scope: `Coche ${car.plate}`, detail: `Mismo coche`, val: null, limit: r.maxDeltaCar, status: `NODATA` });
+    }
   });
 
-  const dUnit = allDias.length ? round1(Math.max(...allDias) - Math.min(...allDias)) : 0;
-  const stU = dUnit > r.maxDeltaUnit ? `CRIT` : dUnit > r.maxDeltaUnit * 0.85 ? `WARN` : `OK`;
+  let dUnit = null;
+  let stU = `NODATA`;
+  if (allDias.length >= 2) {
+    dUnit = round1(Math.max(...allDias) - Math.min(...allDias));
+    stU = dUnit > r.maxDeltaUnit ? `CRIT` : dUnit > r.maxDeltaUnit * 0.85 ? `WARN` : `OK`;
+  }
   rows.push({ scope: `Composición ${unit.id}`, detail: `Total unidad`, val: dUnit, limit: r.maxDeltaUnit, status: stU });
 
   return { rows, maxAxle, maxBogie, maxCar, dUnit };
@@ -1744,13 +1723,33 @@ function computeUnitWearAnalytics(unit) {
   const r = SERIES_RULES[unit.series];
   const stats = computeRawWheelStats(unit.cars);
   const deltas = evaluateUnitDeltas(unit);
-  const cycles = [...unit.cycles].sort((a, b) => a.km - b.km);
+  const nextIm1 = Math.ceil(((Number(unit.km) || 0) + 1) / r.im1Interval) * r.im1Interval;
+  const kmToIm1 = nextIm1 - (Number(unit.km) || 0);
 
+  if (stats.measuredWheels === 0) {
+    return {
+      hasData: false,
+      stats,
+      deltas,
+      rateDia10k: null,
+      rateSd10k: null,
+      rateQr10k: null,
+      rateDelta10k: null,
+      kmToLathe: null,
+      daysRemaining: null,
+      estDateStr: `--`,
+      limitingParam: `Sin mediciones`,
+      activeRate: `--`,
+      nextIm1,
+      kmToIm1
+    };
+  }
+
+  const cycles = [...(unit.cycles || [])].sort((a, b) => a.km - b.km);
   let rateDia10k = 2.1;
   let rateSd10k = 0.62;
   let rateQr10k = 0.34;
 
-  // Compare from most recent DT (or first cycle) to latest without lathe reset in between
   let baseIdx = 0;
   for (let i = cycles.length - 1; i >= 0; i--) {
     if (cycles[i].type === `DT`) { baseIdx = i; break; }
@@ -1760,23 +1759,36 @@ function computeUnitWearAnalytics(unit) {
   let dkCycle = 0;
   if (first && last && last.km > first.km) {
     dkCycle = (last.km - first.km) / 10000;
-    const dDia = (first.minDia - last.minDia) / dkCycle;
-    const dSd = (first.minSd - last.minSd) / dkCycle;
-    const dQr = (first.minQr - last.minQr) / dkCycle;
-    if (dDia > 0.2) rateDia10k = round2(dDia);
-    if (dSd > 0.05) rateSd10k = round2(dSd);
-    if (dQr > 0.03) rateQr10k = round2(dQr);
+    if (isNum(first.minDia) && isNum(last.minDia)) {
+      const dDia = (first.minDia - last.minDia) / dkCycle;
+      if (dDia > 0.2) rateDia10k = round2(dDia);
+    }
+    if (isNum(first.minSd) && isNum(last.minSd)) {
+      const dSd = (first.minSd - last.minSd) / dkCycle;
+      if (dSd > 0.05) rateSd10k = round2(dSd);
+    }
+    if (isNum(first.minQr) && isNum(last.minQr)) {
+      const dQr = (first.minQr - last.minQr) / dkCycle;
+      if (dQr > 0.03) rateQr10k = round2(dQr);
+    }
   }
-  const rateDelta10k = dkCycle >= 0.2 ? round2(deltas.maxAxle / dkCycle) : round2(deltas.maxAxle / 4.2);
+  const rateDelta10k = isNum(deltas.maxAxle)
+    ? (dkCycle >= 0.2 ? round2(deltas.maxAxle / dkCycle) : round2(deltas.maxAxle / 4.2))
+    : null;
 
-  const kmRemDia = Math.max(0, Math.round(((stats.minDia - r.diaAlert) / Math.max(0.2, rateDia10k)) * 10000));
-  const kmRemSd = Math.max(0, Math.round(((stats.minSd - r.sdWarn) / Math.max(0.05, rateSd10k)) * 10000));
-  const kmRemQr = Math.max(0, Math.round(((stats.minQr - r.qrWarn) / Math.max(0.03, rateQr10k)) * 10000));
+  const kmRemDia = isNum(stats.minDia) ? Math.max(0, Math.round(((stats.minDia - r.diaAlert) / Math.max(0.2, rateDia10k)) * 10000)) : Infinity;
+  const kmRemSd = isNum(stats.minSd) ? Math.max(0, Math.round(((stats.minSd - r.sdWarn) / Math.max(0.05, rateSd10k)) * 10000)) : Infinity;
+  const kmRemQr = isNum(stats.minQr) ? Math.max(0, Math.round(((stats.minQr - r.qrWarn) / Math.max(0.03, rateQr10k)) * 10000)) : Infinity;
 
-  let limitingParam = `Diámetro Ø`;
-  let kmToLathe = kmRemDia;
-  let activeRate = `${formatNum(rateDia10k, 2)} mm/10k`;
+  let limitingParam = `Sin datos suf.`;
+  let kmToLathe = Infinity;
+  let activeRate = `--`;
 
+  if (kmRemDia < kmToLathe) {
+    kmToLathe = kmRemDia;
+    limitingParam = `Diámetro Ø`;
+    activeRate = `${formatNum(rateDia10k, 2)} mm/10k`;
+  }
   if (kmRemSd < kmToLathe) {
     kmToLathe = kmRemSd;
     limitingParam = `Espesor Sd`;
@@ -1787,10 +1799,29 @@ function computeUnitWearAnalytics(unit) {
     limitingParam = `Cota qR`;
     activeRate = `${formatNum(rateQr10k, 2)} mm/10k`;
   }
-  if (deltas.maxAxle > r.maxDeltaAxle || deltas.maxBogie > r.maxDeltaBogie) {
+  if ((isNum(deltas.maxAxle) && deltas.maxAxle > r.maxDeltaAxle) || (isNum(deltas.maxBogie) && deltas.maxBogie > r.maxDeltaBogie)) {
     kmToLathe = 0;
     limitingParam = `Tolerancia ΔØ`;
     activeRate = `Excedida`;
+  }
+
+  if (!Number.isFinite(kmToLathe)) {
+    return {
+      hasData: true,
+      stats,
+      deltas,
+      rateDia10k: isNum(stats.minDia) ? rateDia10k : null,
+      rateSd10k: isNum(stats.minSd) ? rateSd10k : null,
+      rateQr10k: isNum(stats.minQr) ? rateQr10k : null,
+      rateDelta10k,
+      kmToLathe: null,
+      daysRemaining: null,
+      estDateStr: `--`,
+      limitingParam,
+      activeRate,
+      nextIm1,
+      kmToIm1
+    };
   }
 
   const kmDay = Math.max(40, Number(unit.kmPerDay) || r.defaultKmDay);
@@ -1798,10 +1829,8 @@ function computeUnitWearAnalytics(unit) {
   const estDate = new Date(getTodayDate().getTime() + daysRemaining * 86400000);
   const estDateStr = formatLocalDateIso(estDate);
 
-  const nextIm1 = Math.ceil((unit.km + 1) / r.im1Interval) * r.im1Interval;
-  const kmToIm1 = nextIm1 - unit.km;
-
   return {
+    hasData: true,
     stats,
     deltas,
     rateDia10k,
@@ -1821,9 +1850,10 @@ function computeUnitWearAnalytics(unit) {
 function evaluateUnitSummary(unit) {
   const r = SERIES_RULES[unit.series];
   const wheels = getAllUnitWheels(unit);
-  let critCount = 0, warnCount = 0;
+  let critCount = 0, warnCount = 0, measuredCount = 0;
   wheels.forEach(item => {
     const ev = evaluateWheelStatus(item.wheel, item.axle.dci, r);
+    if (ev.level !== `NODATA`) measuredCount++;
     if (ev.level === `CRIT`) critCount++;
     else if (ev.level === `WARN`) warnCount++;
   });
@@ -1833,16 +1863,21 @@ function evaluateUnitSummary(unit) {
   const hasFlatCrit = (unit.flatIncidents || []).some(i => i.level === `CRIT`);
   const hasFlatWarn = (unit.flatIncidents || []).some(i => i.level === `WARN`);
 
-  let status = `OK`;
-  if (critCount > 0 || deltaCrit || hasFlatCrit) status = `CRIT`;
-  else if (warnCount > 0 || deltaWarn || hasFlatWarn || an.kmToLathe <= 15000) status = `WARN`;
+  let status = `NODATA`;
+  if (critCount > 0 || deltaCrit || hasFlatCrit) {
+    status = `CRIT`;
+  } else if (warnCount > 0 || deltaWarn || hasFlatWarn || (isNum(an.kmToLathe) && an.kmToLathe <= 15000)) {
+    status = `WARN`;
+  } else if (measuredCount > 0) {
+    status = `OK`;
+  }
 
-  return { status, critCount, warnCount, analytics: an };
+  return { status, critCount, warnCount, measuredCount, analytics: an };
 }
 
 function getActiveUnit() {
   if (!appState.units || !appState.units.length) {
-    appState.units = buildInitialFleetUnits();
+    appState.units = buildEmptyFleetUnits();
   }
   return appState.units.find(u => u.id === appState.activeUnitId) || appState.units[0];
 }
@@ -1884,7 +1919,10 @@ function syncEamKmInput() {
   const eamKm = document.getElementById('eam-km-input');
   if (!eamSel || !eamKm) return;
   const u = appState.units.find(item => item.id === eamSel.value) || getActiveUnit();
-  if (u) eamKm.value = u.km + 2500;
+  if (u) {
+    eamKm.value = u.km > 0 ? u.km : '';
+    eamKm.placeholder = u.km > 0 ? String(u.km) : 'Ej. 185000';
+  }
 }
 
 function selectUnit(unitId, targetTab) {
@@ -1912,14 +1950,16 @@ function renderFleetKPIs() {
   const grid = document.getElementById('fleet-kpi-grid');
   if (!grid) return;
 
-  let okCount = 0, warnCount = 0, critCount = 0, totalBogies = 0, totalAxles = 0, totalWheels = 0;
+  let okCount = 0, warnCount = 0, critCount = 0, nodataCount = 0;
+  let totalBogies = 0, totalAxles = 0, totalWheels = 0;
   let soonestKm = Infinity, soonestUnit = `--`;
 
   appState.units.forEach(u => {
     const sum = evaluateUnitSummary(u);
     if (sum.status === `OK`) okCount++;
     else if (sum.status === `WARN`) warnCount++;
-    else critCount++;
+    else if (sum.status === `CRIT`) critCount++;
+    else nodataCount++;
 
     u.cars.forEach(c => {
       if (!c.suspended) {
@@ -1931,11 +1971,19 @@ function renderFleetKPIs() {
       }
     });
 
-    if (sum.analytics.kmToLathe < soonestKm) {
+    if (isNum(sum.analytics.kmToLathe) && sum.analytics.kmToLathe < soonestKm) {
       soonestKm = sum.analytics.kmToLathe;
       soonestUnit = u.id;
     }
   });
+
+  const measuredUnits = appState.units.length - nodataCount;
+  const availNote = nodataCount > 0
+    ? `${measuredUnits} medidas · ${nodataCount} sin datos`
+    : `Conformes en tolerancia SFM`;
+  const soonestNote = Number.isFinite(soonestKm)
+    ? `Próxima: Ud. ${soonestUnit} (${soonestKm.toLocaleString('es-ES')} km)`
+    : `Sin mediciones registradas`;
 
   grid.innerHTML = `
     <div class="metric-tile">
@@ -1945,8 +1993,8 @@ function renderFleetKPIs() {
     </div>
     <div class="metric-tile">
       <span class="data-label">Disponibilidad Normativa</span>
-      <span class="metric-value">${okCount} / ${appState.units.length}</span>
-      <span class="metric-note is-ok">Conformes en tolerancia SFM</span>
+      <span class="metric-value">${okCount} / ${measuredUnits > 0 ? measuredUnits : appState.units.length}</span>
+      <span class="metric-note ${measuredUnits > 0 ? 'is-ok' : ''}">${availNote}</span>
     </div>
     <div class="metric-tile">
       <span class="data-label">Alertas Preventivas</span>
@@ -1956,7 +2004,7 @@ function renderFleetKPIs() {
     <div class="metric-tile">
       <span class="data-label">Prioridad Torno Crítica</span>
       <span class="metric-value">${critCount}</span>
-      <span class="metric-note is-crit">Próxima: Ud. ${soonestUnit} (${soonestKm.toLocaleString('es-ES')} km)</span>
+      <span class="metric-note ${Number.isFinite(soonestKm) ? 'is-crit' : ''}">${soonestNote}</span>
     </div>
   `;
 }
@@ -1969,6 +2017,15 @@ function sortFleetTable(key) {
     appState.fleetSort.dir = `asc`;
   }
   renderFleetTable();
+}
+
+function compareNullableNum(va, vb, mult) {
+  const aOk = isNum(va);
+  const bOk = isNum(vb);
+  if (!aOk && !bOk) return 0;
+  if (!aOk) return 1;
+  if (!bOk) return -1;
+  return (va - vb) * mult;
 }
 
 function renderFleetTable() {
@@ -1984,14 +2041,10 @@ function renderFleetTable() {
     const an = sum.analytics;
     const bogies = u.cars.reduce((acc, c) => acc + (c.suspended ? 0 : c.bogies.length), 0);
     const axles = bogies * 2;
-    return {
-      unit: u,
-      sum,
-      an,
-      bogies,
-      axles,
-      maxDeltaCombined: Math.max(an.deltas.maxAxle, an.deltas.maxBogie)
-    };
+    const maxDeltaCombined = (isNum(an.deltas.maxAxle) || isNum(an.deltas.maxBogie))
+      ? Math.max(isNum(an.deltas.maxAxle) ? an.deltas.maxAxle : 0, isNum(an.deltas.maxBogie) ? an.deltas.maxBogie : 0)
+      : null;
+    return { unit: u, sum, an, bogies, axles, maxDeltaCombined };
   });
 
   rows = rows.filter(row => {
@@ -2001,23 +2054,31 @@ function renderFleetTable() {
     return true;
   });
 
-  const rankStatus = { CRIT: 0, WARN: 1, OK: 2 };
+  const rankStatus = { CRIT: 0, WARN: 1, OK: 2, NODATA: 3 };
   const { key, dir } = appState.fleetSort;
   const mult = dir === `asc` ? 1 : -1;
 
   rows.sort((a, b) => {
-    let va, vb;
-    if (key === `id`) { va = a.unit.id; vb = b.unit.id; return va.localeCompare(vb) * mult; }
-    if (key === `km`) { va = a.unit.km; vb = b.unit.km; return (va - vb) * mult; }
-    if (key === `minDia`) { va = a.an.stats.minDia; vb = b.an.stats.minDia; return (va - vb) * mult; }
-    if (key === `minSd`) { va = a.an.stats.minSd; vb = b.an.stats.minSd; return (va - vb) * mult; }
-    if (key === `minQr`) { va = a.an.stats.minQr; vb = b.an.stats.minQr; return (va - vb) * mult; }
-    if (key === `maxDelta`) { va = a.maxDeltaCombined; vb = b.maxDeltaCombined; return (va - vb) * mult; }
-    if (key === `kmToLathe`) { va = a.an.kmToLathe; vb = b.an.kmToLathe; return (va - vb) * mult; }
-    if (key === `nextDate`) { return a.an.estDateStr.localeCompare(b.an.estDateStr) * mult; }
-    va = rankStatus[a.sum.status]; vb = rankStatus[b.sum.status];
-    if (va !== vb) return (va - vb) * mult;
-    return a.an.kmToLathe - b.an.kmToLathe;
+    if (key === `id`) return a.unit.id.localeCompare(b.unit.id) * mult;
+    if (key === `km`) return ((a.unit.km || 0) - (b.unit.km || 0)) * mult;
+    if (key === `minDia`) return compareNullableNum(a.an.stats.minDia, b.an.stats.minDia, mult);
+    if (key === `minSd`) return compareNullableNum(a.an.stats.minSd, b.an.stats.minSd, mult);
+    if (key === `minQr`) return compareNullableNum(a.an.stats.minQr, b.an.stats.minQr, mult);
+    if (key === `maxDelta`) return compareNullableNum(a.maxDeltaCombined, b.maxDeltaCombined, mult);
+    if (key === `kmToLathe`) return compareNullableNum(a.an.kmToLathe, b.an.kmToLathe, mult);
+    if (key === `nextDate`) {
+      const da = a.an.estDateStr === `--` ? null : a.an.estDateStr;
+      const db = b.an.estDateStr === `--` ? null : b.an.estDateStr;
+      if (!da && !db) return a.unit.id.localeCompare(b.unit.id);
+      if (!da) return 1;
+      if (!db) return -1;
+      return da.localeCompare(db) * mult;
+    }
+    const ra = rankStatus[a.sum.status] ?? 3;
+    const rb = rankStatus[b.sum.status] ?? 3;
+    if (ra !== rb) return (ra - rb) * mult;
+    const kmCmp = compareNullableNum(a.an.kmToLathe, b.an.kmToLathe, 1);
+    return kmCmp !== 0 ? kmCmp : a.unit.id.localeCompare(b.unit.id);
   });
 
   document.querySelectorAll('.th-sort-btn .sort-arrow').forEach(el => { el.textContent = ``; });
@@ -2032,19 +2093,22 @@ function renderFleetTable() {
   tbody.innerHTML = rows.map(row => {
     const { unit, sum, an, bogies, axles } = row;
     const r = SERIES_RULES[unit.series];
-    const chipCls = sum.status === `CRIT` ? `chip-crit` : sum.status === `WARN` ? `chip-warn` : `chip-ok`;
-    const chipTxt = sum.status === `CRIT` ? `CRÍTICO` : sum.status === `WARN` ? `ALERTA` : `CONFORME`;
+    const chipCls = sum.status === `CRIT` ? `chip-crit` : sum.status === `WARN` ? `chip-warn` : sum.status === `OK` ? `chip-ok` : `chip-nodata`;
+    const chipTxt = sum.status === `CRIT` ? `CRÍTICO` : sum.status === `WARN` ? `ALERTA` : sum.status === `OK` ? `CONFORME` : `SIN DATOS`;
     const selCls = unit.id === appState.activeUnitId ? `is-selected-row` : ``;
+    const deltaTxt = (isNum(an.deltas.maxAxle) || isNum(an.deltas.maxBogie))
+      ? `${formatNum(an.deltas.maxAxle)} / ${formatNum(an.deltas.maxBogie)} mm`
+      : `--`;
     return `
       <tr class="${selCls}" data-select-unit="${escapeHtml(unit.id)}" data-target-tab="unidad">
         <td><strong>${escapeHtml(unit.id)}</strong> <span class="mono-val sub-muted">· ${escapeHtml(unit.comp)}</span><br><span class="data-label">${escapeHtml(r.label)}</span></td>
         <td class="mono-val">${bogies}B / ${axles}E</td>
-        <td class="num-col">${unit.km.toLocaleString('es-ES')}</td>
-        <td class="num-col">${formatNum(an.stats.minDia)} mm</td>
-        <td class="num-col">${formatNum(an.stats.minSd)} mm</td>
-        <td class="num-col">${formatNum(an.stats.minQr)} mm</td>
-        <td class="num-col">${formatNum(an.deltas.maxAxle)} / ${formatNum(an.deltas.maxBogie)} mm</td>
-        <td class="num-col">${an.kmToLathe.toLocaleString('es-ES')} km</td>
+        <td class="num-col">${unit.km > 0 ? unit.km.toLocaleString('es-ES') : '--'}</td>
+        <td class="num-col">${formatMm(an.stats.minDia)}</td>
+        <td class="num-col">${formatMm(an.stats.minSd)}</td>
+        <td class="num-col">${formatMm(an.stats.minQr)}</td>
+        <td class="num-col">${deltaTxt}</td>
+        <td class="num-col">${formatKm(an.kmToLathe)}</td>
         <td class="num-col">${escapeHtml(an.estDateStr)}</td>
         <td><span class="status-chip ${chipCls}">${chipTxt}</span></td>
       </tr>
@@ -2059,7 +2123,7 @@ function populateFlatWheelSelect() {
   const prevVal = sel.value;
   const unit = getActiveUnit();
   const wheels = getAllUnitWheels(unit);
-  sel.innerHTML = wheels.map(w => `<option value="${escapeHtml(w.wheel.key)}">${escapeHtml(w.car.plate)} · Eje ${w.axle.axleNum} [${escapeHtml(w.wheel.side)}] (Ø ${formatNum(w.wheel.dia)})</option>`).join('');
+  sel.innerHTML = wheels.map(w => `<option value="${escapeHtml(w.wheel.key)}">${escapeHtml(w.car.plate)} · Eje ${w.axle.axleNum} [${escapeHtml(w.wheel.side)}] (${isNum(w.wheel.dia) ? 'Ø ' + formatNum(w.wheel.dia) : 'Sin Ø'})</option>`).join('');
   if (prevVal && wheels.some(w => w.wheel.key === prevVal)) sel.value = prevVal;
   evaluateFlatSpotPreview();
   renderFlatIncidentsList();
@@ -2176,28 +2240,32 @@ function renderUnitKPIs(unit) {
   if (!grid || !unit) return;
   const r = SERIES_RULES[unit.series];
   const an = computeUnitWearAnalytics(unit);
-  const minLife = ((an.stats.minDia - r.diaMin) / Math.max(1, r.diaNom - r.diaMin)) * 100;
+  const minLife = isNum(an.stats.minDia)
+    ? ((an.stats.minDia - r.diaMin) / Math.max(1, r.diaNom - r.diaMin)) * 100
+    : null;
+  const sdQrCrit = (isNum(an.stats.minSd) && an.stats.minSd < r.sdMin) || (isNum(an.stats.minQr) && an.stats.minQr <= r.qrMin);
+  const kmTxt = unit.km > 0 ? `${unit.km.toLocaleString('es-ES')} km` : `Sin odómetro`;
 
   grid.innerHTML = `
     <div class="metric-tile">
-      <span class="data-label">Unidad Activa (${r.label})</span>
-      <span class="metric-value">${unit.id}</span>
-      <span class="metric-note is-info">${unit.comp} · ${unit.km.toLocaleString('es-ES')} km</span>
+      <span class="data-label">Unidad Activa (${escapeHtml(r.label)})</span>
+      <span class="metric-value">${escapeHtml(unit.id)}</span>
+      <span class="metric-note is-info">${escapeHtml(unit.comp)} · ${kmTxt}</span>
     </div>
     <div class="metric-tile">
       <span class="data-label">Ø Mínimo / Vida Consumible</span>
-      <span class="metric-value">${formatNum(an.stats.minDia)} mm</span>
-      <span class="metric-note ${minLife <= 10 ? 'is-crit' : minLife <= 30 ? 'is-warn' : 'is-ok'}">${formatNum(Math.max(0, minLife), 0)}% restante (Mín. ${r.diaMin} mm)</span>
+      <span class="metric-value">${formatMm(an.stats.minDia)}</span>
+      <span class="metric-note ${isNum(minLife) ? (minLife <= 10 ? 'is-crit' : minLife <= 30 ? 'is-warn' : 'is-ok') : ''}">${isNum(minLife) ? `${formatNum(Math.max(0, minLife), 0)}% restante (Mín. ${r.diaMin} mm)` : `Pendiente de primera medición (Mín. ${r.diaMin} mm)`}</span>
     </div>
     <div class="metric-tile">
       <span class="data-label">Pestaña Crítica (Sd / qR)</span>
       <span class="metric-value">${formatNum(an.stats.minSd)} / ${formatNum(an.stats.minQr)}</span>
-      <span class="metric-note ${an.stats.minSd < r.sdMin || an.stats.minQr <= r.qrMin ? 'is-crit' : 'is-ok'}">Lím. Sd ${r.sdMin} · qR ${r.qrMin} mm</span>
+      <span class="metric-note ${an.hasData ? (sdQrCrit ? 'is-crit' : 'is-ok') : ''}">Lím. Sd ${r.sdMin} · qR ${r.qrMin} mm · ${an.stats.measuredWheels}/${an.stats.totalWheels} ruedas</span>
     </div>
     <div class="metric-tile">
       <span class="data-label">Horizonte a Torno</span>
-      <span class="metric-value">${an.kmToLathe.toLocaleString('es-ES')} km</span>
-      <span class="metric-note ${an.kmToLathe <= 5000 ? 'is-crit' : an.kmToLathe <= 15000 ? 'is-warn' : 'is-ok'}">${an.daysRemaining} días (${an.estDateStr}) · ${an.limitingParam}</span>
+      <span class="metric-value">${formatKm(an.kmToLathe)}</span>
+      <span class="metric-note ${isNum(an.kmToLathe) ? (an.kmToLathe <= 5000 ? 'is-crit' : an.kmToLathe <= 15000 ? 'is-warn' : 'is-ok') : ''}">${isNum(an.kmToLathe) ? `${an.daysRemaining} días (${an.estDateStr}) · ${an.limitingParam}` : `Introduce mediciones para proyectar`}</span>
     </div>
   `;
 }
@@ -2211,8 +2279,11 @@ function renderHorizontalTrainSchematic(unit) {
 
   const wheels = getAllUnitWheels(unit);
   if (!appState.selectedWheelKey || !wheels.some(w => w.wheel.key === appState.selectedWheelKey)) {
-    let worst = wheels[0];
-    wheels.forEach(w => { if (w.wheel.dia < worst.wheel.dia) worst = w; });
+    let worst = null;
+    wheels.forEach(w => {
+      if (isNum(w.wheel.dia) && (!worst || w.wheel.dia < worst.wheel.dia)) worst = w;
+    });
+    if (!worst) worst = wheels[0];
     appState.selectedWheelKey = worst ? worst.wheel.key : null;
   }
 
@@ -2221,8 +2292,8 @@ function renderHorizontalTrainSchematic(unit) {
       return `
         <div class="train-car train-car-suspended">
           <div class="train-car-head">
-            <span class="car-code">${car.code}</span>
-            <span class="car-plate">${car.plate}</span>
+            <span class="car-code">${escapeHtml(car.code)}</span>
+            <span class="car-plate">${escapeHtml(car.plate)}</span>
           </div>
           <div class="suspended-body">
             <span class="status-chip chip-info">MÓDULO SUSPENDIDO</span>
@@ -2237,37 +2308,42 @@ function renderHorizontalTrainSchematic(unit) {
       const axlesHtml = bogie.axles.map(axle => {
         const lifeR = getWheelLifePct(axle.R, r);
         const lifeL = getWheelLifePct(axle.L, r);
-        const clsLifeR = lifeR <= 10 ? `life-crit` : lifeR <= 30 ? `life-warn` : ``;
-        const clsLifeL = lifeL <= 10 ? `life-crit` : lifeL <= 30 ? `life-warn` : ``;
+        const hasR = hasWheelAnyData(axle.R);
+        const hasL = hasWheelAnyData(axle.L);
+        const clsLifeR = !hasR ? `life-nodata` : (isNum(lifeR) && lifeR <= 10 ? `life-crit` : isNum(lifeR) && lifeR <= 30 ? `life-warn` : ``);
+        const clsLifeL = !hasL ? `life-nodata` : (isNum(lifeL) && lifeL <= 10 ? `life-crit` : isNum(lifeL) && lifeL <= 30 ? `life-warn` : ``);
         const selR = axle.R.key === appState.selectedWheelKey ? `is-selected` : ``;
         const selL = axle.L.key === appState.selectedWheelKey ? `is-selected` : ``;
-        const dAxle = Math.abs(axle.R.dia - axle.L.dia);
-        const shaftCls = dAxle > r.maxDeltaAxle ? `st-crit` : dAxle > r.maxDeltaAxle * 0.8 ? `st-warn` : ``;
+        const dAxle = (isNum(axle.R.dia) && isNum(axle.L.dia)) ? round1(Math.abs(axle.R.dia - axle.L.dia)) : null;
+        const shaftCls = isNum(dAxle) ? (dAxle > r.maxDeltaAxle ? `st-crit` : dAxle > r.maxDeltaAxle * 0.8 ? `st-warn` : ``) : ``;
+        const subR = hasR ? `Sd ${formatNum(axle.R.sd)} · ${isNum(lifeR) ? formatNum(lifeR, 0) + '%' : '--'}` : `Sin medir`;
+        const subL = hasL ? `Sd ${formatNum(axle.L.sd)} · ${isNum(lifeL) ? formatNum(lifeL, 0) + '%' : '--'}` : `Sin medir`;
 
         return `
           <div class="axle-column">
-            <button type="button" class="wheel-node ${clsLifeR} ${selR}" data-wheel-key="${escapeHtml(axle.R.key)}" title="Eje ${axle.axleNum} Rueda Derecha [D] · Vida Ø ${formatNum(lifeR, 0)}%">
+            <button type="button" class="wheel-node ${clsLifeR} ${selR}" data-wheel-key="${escapeHtml(axle.R.key)}" title="Eje ${axle.axleNum} Rueda Derecha [D] · ${isNum(lifeR) ? 'Vida Ø ' + formatNum(lifeR, 0) + '%' : 'Sin medición'}">
               <span class="wheel-tag">E${axle.axleNum} [D]</span>
               <span class="wheel-dia">${formatNum(axle.R.dia)}</span>
-              <span class="wheel-sub">Sd ${formatNum(axle.R.sd)} · ${formatNum(lifeR, 0)}%</span>
+              <span class="wheel-sub">${subR}</span>
             </button>
-            <div class="axle-shaft ${shaftCls}" title="ΔØ eje: ${formatNum(dAxle)} mm · DCI: ${formatNum(axle.dci)} mm"></div>
+            <div class="axle-shaft ${shaftCls}" title="ΔØ eje: ${formatMm(dAxle)} · DCI: ${formatMm(axle.dci)}"></div>
             <span class="axle-id-tag">Δ${formatNum(dAxle)}</span>
             <div class="axle-shaft ${shaftCls}"></div>
-            <button type="button" class="wheel-node ${clsLifeL} ${selL}" data-wheel-key="${escapeHtml(axle.L.key)}" title="Eje ${axle.axleNum} Rueda Izquierda [I] · Vida Ø ${formatNum(lifeL, 0)}%">
+            <button type="button" class="wheel-node ${clsLifeL} ${selL}" data-wheel-key="${escapeHtml(axle.L.key)}" title="Eje ${axle.axleNum} Rueda Izquierda [I] · ${isNum(lifeL) ? 'Vida Ø ' + formatNum(lifeL, 0) + '%' : 'Sin medición'}">
               <span class="wheel-tag">E${axle.axleNum} [I]</span>
               <span class="wheel-dia">${formatNum(axle.L.dia)}</span>
-              <span class="wheel-sub">Sd ${formatNum(axle.L.sd)} · ${formatNum(lifeL, 0)}%</span>
+              <span class="wheel-sub">${subL}</span>
             </button>
           </div>
         `;
       }).join('');
 
+      const bogieDci = bogie.axles.map(a => a.dci).find(isNum) ?? null;
       return `
         <div class="bogie-box">
           <div class="bogie-label">
-            <span>${bogie.label}</span>
-            <span>DCI ${formatNum(bogie.axles[0].dci)}</span>
+            <span>${escapeHtml(bogie.label)}</span>
+            <span>DCI ${formatNum(bogieDci)}</span>
           </div>
           <div class="axles-horizontal">${axlesHtml}</div>
         </div>
@@ -2277,8 +2353,8 @@ function renderHorizontalTrainSchematic(unit) {
     return `
       <div class="train-car">
         <div class="train-car-head">
-          <span class="car-code">${car.code}</span>
-          <span class="car-plate">${car.plate}</span>
+          <span class="car-code">${escapeHtml(car.code)}</span>
+          <span class="car-plate">${escapeHtml(car.plate)}</span>
         </div>
         <div class="bogies-row">${bogiesHtml}</div>
       </div>
@@ -2300,8 +2376,9 @@ function findSelectedWheelObj(unit) {
 
 function loadSelectedWheelIntoInspector() {
   const unit = getActiveUnit();
+  const r = SERIES_RULES[unit.series];
   const found = findSelectedWheelObj(unit);
-  if (!found) return;
+  if (!found || !r) return;
   const { car, bogie, axle, wheel } = found;
 
   const titleEl = document.getElementById('inspector-wheel-title');
@@ -2309,13 +2386,22 @@ function loadSelectedWheelIntoInspector() {
   if (titleEl) titleEl.textContent = `Rueda ${car.plate} · Eje ${axle.axleNum} [${wheel.side === 'D' ? 'Derecha' : 'Izquierda'}]`;
   if (subEl) subEl.textContent = `${car.code} · ${bogie.label} · Edición en tiempo real sincronizada con perfil CAD`;
 
-  const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val; };
-  setVal('inp-dia', wheel.dia);
-  setVal('inp-sd', wheel.sd);
-  setVal('inp-sh', wheel.sh);
-  setVal('inp-qr', wheel.qr);
-  setVal('inp-dci', axle.dci);
-  setVal('inp-km-new', unit.km);
+  const setVal = (id, val, ph) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.value = isNum(val) ? val : '';
+    if (ph !== undefined) el.placeholder = ph;
+  };
+  setVal('inp-dia', wheel.dia, `Nom. ${r.diaNom}`);
+  setVal('inp-sd', wheel.sd, `Nom. ${formatNum(r.sdNom)}`);
+  setVal('inp-sh', wheel.sh, `Nom. ${formatNum(r.shNom)}`);
+  setVal('inp-qr', wheel.qr, `Nom. ${formatNum(r.qrNom)}`);
+  setVal('inp-dci', axle.dci, `Nom. ${formatNum(r.dciNom)}`);
+  const kmEl = document.getElementById('inp-km-new');
+  if (kmEl) {
+    kmEl.value = unit.km > 0 ? unit.km : '';
+    kmEl.placeholder = unit.km > 0 ? String(unit.km) : 'Ej. 185000';
+  }
 
   previewSelectedWheelEdits();
 }
@@ -2326,25 +2412,22 @@ function previewSelectedWheelEdits() {
   const found = findSelectedWheelObj(unit);
   if (!found || !r) return;
 
-  const readNum = (id) => {
+  const readOptNum = (id) => {
     const el = document.getElementById(id);
-    if (!el) return NaN;
-    return parseFloat(String(el.value).replace(',', '.'));
+    if (!el) return null;
+    const raw = String(el.value || '').trim().replace(',', '.');
+    if (!raw) return null;
+    const n = parseFloat(raw);
+    return Number.isFinite(n) ? n : null;
   };
-
-  const dia = readNum('inp-dia');
-  const sd = readNum('inp-sd');
-  const sh = readNum('inp-sh');
-  const qr = readNum('inp-qr');
-  const dci = readNum('inp-dci');
 
   const probe = {
-    dia: Number.isFinite(dia) ? dia : found.wheel.dia,
-    sd: Number.isFinite(sd) ? sd : found.wheel.sd,
-    sh: Number.isFinite(sh) ? sh : found.wheel.sh,
-    qr: Number.isFinite(qr) ? qr : found.wheel.qr
+    dia: readOptNum('inp-dia'),
+    sd: readOptNum('inp-sd'),
+    sh: readOptNum('inp-sh'),
+    qr: readOptNum('inp-qr')
   };
-  const probeDci = Number.isFinite(dci) ? dci : found.axle.dci;
+  const probeDci = readOptNum('inp-dci');
   const ev = evaluateWheelStatus(probe, probeDci, r);
 
   const toggleErr = (id, condErr, condWarn) => {
@@ -2353,21 +2436,24 @@ function previewSelectedWheelEdits() {
     el.classList.toggle('state-error', Boolean(condErr));
     el.classList.toggle('state-warn', Boolean(!condErr && condWarn));
   };
-  toggleErr('inp-dia', probe.dia <= r.diaMin, probe.dia <= r.diaWarn);
-  toggleErr('inp-sd', probe.sd < r.sdMin, probe.sd <= r.sdWarn);
-  toggleErr('inp-sh', probe.sh >= r.shMax, probe.sh >= r.shWarn);
-  toggleErr('inp-qr', probe.qr <= r.qrMin, probe.qr <= r.qrWarn);
-  toggleErr('inp-dci', false, probeDci < r.dciMin || probeDci > r.dciMax);
+  toggleErr('inp-dia', isNum(probe.dia) && probe.dia <= r.diaMin, isNum(probe.dia) && probe.dia <= r.diaWarn);
+  toggleErr('inp-sd', isNum(probe.sd) && probe.sd < r.sdMin, isNum(probe.sd) && probe.sd <= r.sdWarn);
+  toggleErr('inp-sh', isNum(probe.sh) && probe.sh >= r.shMax, isNum(probe.sh) && probe.sh >= r.shWarn);
+  toggleErr('inp-qr', isNum(probe.qr) && probe.qr <= r.qrMin, isNum(probe.qr) && probe.qr <= r.qrWarn);
+  toggleErr('inp-dci', false, isNum(probeDci) && (probeDci < r.dciMin || probeDci > r.dciMax));
 
   const badge = document.getElementById('inspector-wheel-badge');
   if (badge) {
-    badge.className = `status-chip ${ev.level === 'CRIT' ? 'chip-crit' : ev.level === 'WARN' ? 'chip-warn' : 'chip-ok'}`;
-    badge.textContent = ev.level === `CRIT` ? `CRÍTICO` : ev.level === `WARN` ? `PRECAUCIÓN` : `CONFORME`;
+    badge.className = `status-chip ${ev.level === 'CRIT' ? 'chip-crit' : ev.level === 'WARN' ? 'chip-warn' : ev.level === 'OK' ? 'chip-ok' : 'chip-nodata'}`;
+    badge.textContent = ev.level === `CRIT` ? `CRÍTICO` : ev.level === `WARN` ? `PRECAUCIÓN` : ev.level === `OK` ? `CONFORME` : `SIN DATOS`;
   }
 
   const valBox = document.getElementById('wheel-live-validation');
   if (valBox) {
-    if (ev.level === `CRIT`) {
+    if (ev.level === `NODATA`) {
+      valBox.className = `callout callout-info`;
+      valBox.innerHTML = `<p class="callout-title">Rueda pendiente de primera medición</p><p class="callout-body">Introduce las cotas reales (Ø, Sd, Sh, qR y opcionalmente DCI) o pega un bloque de InforEAM. Referencia nominal ${escapeHtml(r.label)}: Ø ${r.diaNom} · Sd ${formatNum(r.sdNom)} · Sh ${formatNum(r.shNom)} · qR ${formatNum(r.qrNom)} mm.</p>`;
+    } else if (ev.level === `CRIT`) {
       valBox.className = `callout callout-crit`;
       valBox.innerHTML = `<p class="callout-title">Cota fuera de norma SFM — Requiere intervención inmediata</p><p class="callout-body">${ev.critReasons.join(' · ')}</p>`;
     } else if (ev.level === `WARN`) {
@@ -2375,7 +2461,10 @@ function previewSelectedWheelEdits() {
       valBox.innerHTML = `<p class="callout-title">Aviso de desgaste próximo a umbral</p><p class="callout-body">${ev.warnReasons.join(' · ')} · Evaluar perfil económico en torno.</p>`;
     } else {
       valBox.className = `callout callout-ok`;
-      valBox.innerHTML = `<p class="callout-title">Geometría en tolerancia normativa</p><p class="callout-body">Vida consumible restante de diámetro: ${formatNum(ev.lifePct, 1)}% (${formatNum(probe.dia - r.diaMin)} mm hasta ${r.diaMin} mm).</p>`;
+      const lifeDetail = isNum(ev.lifePct)
+        ? `Vida consumible restante de diámetro: ${formatNum(ev.lifePct, 1)}% (${formatNum(probe.dia - r.diaMin)} mm hasta ${r.diaMin} mm).`
+        : `Cotas registradas en tolerancia normativa (falta diámetro Ø para calcular vida consumible).`;
+      valBox.innerHTML = `<p class="callout-title">Geometría en tolerancia normativa</p><p class="callout-body">${lifeDetail}</p>`;
     }
   }
 
@@ -2397,12 +2486,19 @@ function renderReactiveWheelProfileSVG(wheel, dci, rule, level) {
     limitLabel.textContent = `Ø Nom ${rule.diaNom} / Mín ${rule.diaMin} · Sd ≥ ${rule.sdMin} · qR ≥ ${rule.qrMin}`;
   }
 
+  const hasMeasuredContour = isNum(wheel.dia) || isNum(wheel.sd) || isNum(wheel.sh) || isNum(wheel.qr);
+  const drawDia = isNum(wheel.dia) ? wheel.dia : rule.diaNom;
+  const drawSd = isNum(wheel.sd) ? wheel.sd : rule.sdNom;
+  const drawSh = isNum(wheel.sh) ? wheel.sh : rule.shNom;
+  const drawQr = isNum(wheel.qr) ? wheel.qr : rule.qrNom;
+  const drawDci = isNum(dci) ? dci : rule.dciNom;
+
   // Paleta de colores Aurora
-  const strokeColor = level === 'CRIT' ? 'var(--error)' : level === 'WARN' ? 'var(--warning)' : 'var(--tertiary)';
+  const strokeColor = level === 'CRIT' ? 'var(--error)' : level === 'WARN' ? 'var(--warning)' : level === 'OK' ? 'var(--tertiary)' : 'var(--primary)';
   const fillColor = level === 'CRIT' ? 'var(--error-tint)' : level === 'WARN' ? 'var(--amber-tint)' : 'var(--sage-tint)';
 
   // Desgaste radial de diámetro: Δr = (Ønom - Øactual) / 2
-  const radialWearMm = Math.max(-2, Math.min(28, (rule.diaNom - wheel.dia) / 2));
+  const radialWearMm = hasMeasuredContour ? Math.max(-2, Math.min(28, (rule.diaNom - drawDia) / 2)) : 0;
 
   // Mapeo de coordenadas CAD 1:1 (Origen x=0 en cara interna DERECHA, creciendo hacia la izquierda)
   const sx = 3.1; // px por mm horizontal
@@ -2525,9 +2621,25 @@ function renderReactiveWheelProfileSVG(wheel, dci, rule, level) {
   // 1. Perfil Nominal Nuevo (Referencia estática con trama diagonal CAD)
   const nom = buildWheelContour(rule.sdNom, rule.shNom, rule.qrNom, 0, 0);
 
+  if (!hasMeasuredContour) {
+    svg.innerHTML = `
+      <defs>
+        <pattern id="nomHatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+          <line x1="0" y1="0" x2="0" y2="8" stroke="var(--outline)" stroke-width="1.2" opacity="0.6" />
+        </pattern>
+      </defs>
+      <line x1="25" y1="${py(0)}" x2="575" y2="${py(0)}" stroke="var(--outline-variant)" stroke-dasharray="4 4" stroke-width="1" />
+      <text x="28" y="${py(0) - 6}" text-anchor="start" fill="var(--on-surface-variant)" font-family="Geist Mono, monospace" font-size="10">Rodadura nom. (Ø ${rule.diaNom})</text>
+      <path d="${nom.path}" fill="url(#nomHatch)" stroke="var(--secondary)" stroke-width="1.6" stroke-dasharray="6 3" />
+      <rect x="92" y="198" width="416" height="32" rx="6" fill="var(--background)" stroke="var(--outline)" stroke-dasharray="4 3" opacity="0.95" />
+      <text x="300" y="218" text-anchor="middle" fill="var(--on-surface-variant)" font-family="Geist Mono, monospace" font-size="11">SIN MEDICIÓN ACTUAL · Introduce cotas para superponer perfil</text>
+    `;
+    return;
+  }
+
   // 2. Perfil Medido Actual (100% reactivo; referencia DCI nominal de la serie)
-  const dciShift = (dci - rule.dciNom) * 0.3;
-  const act = buildWheelContour(wheel.sd, wheel.sh, wheel.qr, radialWearMm, dciShift);
+  const dciShift = (drawDci - rule.dciNom) * 0.3;
+  const act = buildWheelContour(drawSd, drawSh, drawQr, radialWearMm, dciShift);
 
   // Posiciones de cotas siguiendo exactamente la distribución de la imagen de referencia
   const dimSdY = py(act.crestY) - 18;
@@ -2592,7 +2704,7 @@ function renderReactiveWheelProfileSVG(wheel, dci, rule, level) {
     <line x1="${px(act.xTreadRef)}" y1="${py(0)}" x2="${px(act.xTreadRef)}" y2="${py(act.yTreadRef)}" stroke="var(--warning)" stroke-width="1.5" />
     <circle cx="${px(act.xTreadRef)}" cy="${py(act.yTreadRef)}" r="3.2" fill="${strokeColor}" />
     <rect x="${px(act.xTreadRef) - 96}" y="${py(yBottom) - 21}" width="184" height="15" rx="3" fill="var(--background)" opacity="0.88" />
-    <text x="${px(act.xTreadRef) - 4}" y="${py(yBottom) - 10}" text-anchor="middle" fill="var(--on-surface)" font-family="Geist Mono, monospace" font-size="10.5">Ø ${formatNum(wheel.dia)} mm (Δr -${formatNum(radialWearMm)})</text>
+    <text x="${px(act.xTreadRef) - 4}" y="${py(yBottom) - 10}" text-anchor="middle" fill="var(--on-surface)" font-family="Geist Mono, monospace" font-size="10.5">${isNum(wheel.dia) ? `Ø ${formatNum(wheel.dia)} mm (Δr -${formatNum(radialWearMm)})` : `Ø -- (Ref. ${rule.diaNom} mm)`}</text>
   `;
 }
 
@@ -2601,26 +2713,43 @@ function saveWheelMeasurement() {
   const found = findSelectedWheelObj(unit);
   if (!found) return;
 
-  const readNum = (id) => parseFloat(String((document.getElementById(id) || {}).value || '').replace(',', '.'));
-  const dia = readNum('inp-dia');
-  const sd = readNum('inp-sd');
-  const sh = readNum('inp-sh');
-  const qr = readNum('inp-qr');
-  const dci = readNum('inp-dci');
-  const kmNew = parseInt(String((document.getElementById('inp-km-new') || {}).value || unit.km), 10);
-  const typeNew = (document.getElementById('inp-type-new') || {}).value || `CL`;
+  const parseField = (id) => {
+    const raw = String((document.getElementById(id) || {}).value || '').trim().replace(',', '.');
+    if (raw === '') return { empty: true, val: null };
+    const num = parseFloat(raw);
+    return Number.isFinite(num) ? { empty: false, val: round1(num) } : { empty: false, invalid: true, val: null };
+  };
 
-  if (![dia, sd, sh, qr, dci].every(Number.isFinite)) {
-    showToast(`Introduce valores numéricos válidos en todas las cotas de rueda.`);
+  const fDia = parseField('inp-dia');
+  const fSd = parseField('inp-sd');
+  const fSh = parseField('inp-sh');
+  const fQr = parseField('inp-qr');
+  const fDci = parseField('inp-dci');
+
+  if ([fDia, fSd, fSh, fQr, fDci].some(f => f.invalid)) {
+    showToast(`Revisa los valores introducidos: hay una cota no numérica.`);
+    return;
+  }
+  if ([fDia, fSd, fSh, fQr, fDci].every(f => f.empty)) {
+    showToast(`Introduce al menos una cota medida antes de guardar.`);
     return;
   }
 
-  found.wheel.dia = round1(dia);
-  found.wheel.sd = round1(sd);
-  found.wheel.sh = round1(sh);
-  found.wheel.qr = round1(qr);
-  found.axle.dci = round1(dci);
-  if (Number.isFinite(kmNew) && kmNew >= unit.km) unit.km = kmNew;
+  const kmRaw = String((document.getElementById('inp-km-new') || {}).value || '').trim();
+  const kmNew = kmRaw === '' ? unit.km : parseInt(kmRaw, 10);
+  const typeNew = (document.getElementById('inp-type-new') || {}).value || `CL`;
+
+  if (!fDia.empty) found.wheel.dia = fDia.val;
+  if (!fSd.empty) found.wheel.sd = fSd.val;
+  if (!fSh.empty) found.wheel.sh = fSh.val;
+  if (!fQr.empty) found.wheel.qr = fQr.val;
+  if (!fDci.empty) found.axle.dci = fDci.val;
+
+  if (Number.isFinite(kmNew) && kmNew >= 0) {
+    if (unit.km === 0 || unit.cycles.length === 0 || kmNew >= unit.km) {
+      unit.km = kmNew;
+    }
+  }
 
   const stats = computeRawWheelStats(unit.cars);
   const todayIso = getTodayIso();
@@ -2647,7 +2776,7 @@ function saveWheelMeasurement() {
       avgDia: stats.avgDia,
       minSd: stats.minSd,
       minQr: stats.minQr,
-      note: `Edición manual ${wheelTag} (Ø ${formatNum(dia)})`
+      note: `Edición manual ${wheelTag}${isNum(found.wheel.dia) ? ` (Ø ${formatNum(found.wheel.dia)})` : ''}`
     });
   }
 
@@ -2666,31 +2795,36 @@ function renderDeltaMatrix(unit) {
 
   if (subEl) subEl.textContent = `Límites ${r.label}: Eje ≤ ${r.maxDeltaAxle} mm · Bogie ≤ ${r.maxDeltaBogie} mm · Coche ≤ ${r.maxDeltaCar} mm · Unidad ≤ ${r.maxDeltaUnit} mm`;
 
+  const hasAnyDelta = deltas.rows.some(row => row.status !== `NODATA`);
   const hasCrit = deltas.rows.some(row => row.status === `CRIT`);
   const hasWarn = deltas.rows.some(row => row.status === `WARN`);
 
-  if (hasCrit) {
+  if (!hasAnyDelta) {
+    summaryBox.className = `callout callout-info`;
+    summaryBox.innerHTML = `<p class="callout-title">Sin mediciones suficientes para calcular ΔØ</p><p class="callout-body">Registra al menos dos diámetros reales en un mismo eje, bogie o coche para evaluar el emparejamiento cinemático.</p>`;
+  } else if (hasCrit) {
     summaryBox.className = `callout callout-crit`;
-    summaryBox.innerHTML = `<p class="callout-title">Asimetría ΔØ fuera de tolerancia</p><p class="callout-body">Máx. Eje: ${formatNum(deltas.maxAxle)} mm · Máx. Bogie: ${formatNum(deltas.maxBogie)} mm. Programar emparejamiento en torno de foso.</p>`;
+    summaryBox.innerHTML = `<p class="callout-title">Asimetría ΔØ fuera de tolerancia</p><p class="callout-body">Máx. Eje: ${formatMm(deltas.maxAxle)} · Máx. Bogie: ${formatMm(deltas.maxBogie)}. Programar emparejamiento en torno de foso.</p>`;
   } else if (hasWarn) {
     summaryBox.className = `callout callout-warn`;
-    summaryBox.innerHTML = `<p class="callout-title">Emparejamiento próximo a límite</p><p class="callout-body">Máx. Eje: ${formatNum(deltas.maxAxle)} mm · Máx. Bogie: ${formatNum(deltas.maxBogie)} mm. Vigilar deriva térmica o ataque oblicuo.</p>`;
+    summaryBox.innerHTML = `<p class="callout-title">Emparejamiento próximo a límite</p><p class="callout-body">Máx. Eje: ${formatMm(deltas.maxAxle)} · Máx. Bogie: ${formatMm(deltas.maxBogie)}. Vigilar deriva térmica o ataque oblicuo.</p>`;
   } else {
     summaryBox.className = `callout callout-ok`;
-    summaryBox.innerHTML = `<p class="callout-title">Emparejamiento cinemático conforme</p><p class="callout-body">Máx. Eje: ${formatNum(deltas.maxAxle)} mm · Máx. Bogie: ${formatNum(deltas.maxBogie)} mm · Composición: ${formatNum(deltas.dUnit)} mm.</p>`;
+    summaryBox.innerHTML = `<p class="callout-title">Emparejamiento cinemático conforme</p><p class="callout-body">Máx. Eje: ${formatMm(deltas.maxAxle)} · Máx. Bogie: ${formatMm(deltas.maxBogie)} · Composición: ${formatMm(deltas.dUnit)}.</p>`;
   }
 
   container.innerHTML = deltas.rows.map(row => {
-    const chipCls = row.status === `CRIT` ? `chip-crit` : row.status === `WARN` ? `chip-warn` : `chip-ok`;
+    const chipCls = row.status === `CRIT` ? `chip-crit` : row.status === `WARN` ? `chip-warn` : row.status === `OK` ? `chip-ok` : `chip-nodata`;
+    const chipTxt = row.status === `OK` ? `OK` : row.status === `WARN` ? `ALERTA` : row.status === `CRIT` ? `EXCEDIDO` : `SIN DATOS`;
     return `
       <div class="tol-row">
         <div>
-          <strong>${row.scope}</strong>
-          <div class="panel-subtitle">${row.detail}</div>
+          <strong>${escapeHtml(row.scope)}</strong>
+          <div class="panel-subtitle">${escapeHtml(row.detail)}</div>
         </div>
         <div class="action-row">
           <span class="mono-val">${formatNum(row.val)} / ${formatNum(row.limit)} mm</span>
-          <span class="status-chip ${chipCls}">${row.status === 'OK' ? 'OK' : row.status === 'WARN' ? 'ALERTA' : 'EXCEDIDO'}</span>
+          <span class="status-chip ${chipCls}">${chipTxt}</span>
         </div>
       </div>
     `;
@@ -2700,7 +2834,11 @@ function renderDeltaMatrix(unit) {
 function renderUnitHistory(unit) {
   const tbody = document.getElementById('unit-history-tbody');
   if (!tbody) return;
-  const cycles = [...unit.cycles].sort((a, b) => b.km - a.km);
+  const cycles = [...(unit.cycles || [])].sort((a, b) => b.km - a.km);
+  if (!cycles.length) {
+    tbody.innerHTML = `<tr><td colspan="8" class="sub-muted">Sin ciclos registrados todavía en la unidad ${escapeHtml(unit.id)}. Introduce la primera medición manual o importa un bloque de InforEAM.</td></tr>`;
+    return;
+  }
   tbody.innerHTML = cycles.map(c => `
     <tr>
       <td class="mono-val">${escapeHtml(c.date)}</td>
@@ -2727,16 +2865,23 @@ function renderPredictiveCalendar() {
   const search = ((document.getElementById('cal-search') || {}).value || ``).trim().toLowerCase();
 
   const items = appState.units.map(u => ({ unit: u, an: computeUnitWearAnalytics(u) }));
-  items.sort((a, b) => a.an.kmToLathe - b.an.kmToLathe);
+  items.sort((a, b) => {
+    const cmp = compareNullableNum(a.an.kmToLathe, b.an.kmToLathe, 1);
+    return cmp !== 0 ? cmp : a.unit.id.localeCompare(b.unit.id);
+  });
 
-  let critSoon = 0, warnSoon = 0, syncIm1 = 0, totalHorizon = 0;
+  let critSoon = 0, warnSoon = 0, syncIm1 = 0, totalHorizon = 0, measuredCount = 0;
   items.forEach(item => {
+    if (!isNum(item.an.kmToLathe)) return;
+    measuredCount++;
     if (item.an.kmToLathe <= 5000) critSoon++;
     else if (item.an.kmToLathe <= 15000) warnSoon++;
     if (Math.abs(item.an.kmToLathe - item.an.kmToIm1) <= 4500) syncIm1++;
     totalHorizon += item.an.kmToLathe;
   });
-  const avgHorizon = Math.round(totalHorizon / Math.max(1, items.length));
+  const avgHorizonTxt = measuredCount > 0
+    ? `${Math.round(totalHorizon / measuredCount).toLocaleString('es-ES')} km`
+    : `--`;
 
   kpiGrid.innerHTML = `
     <div class="metric-tile">
@@ -2756,14 +2901,14 @@ function renderPredictiveCalendar() {
     </div>
     <div class="metric-tile">
       <span class="data-label">Horizonte Medio Flota</span>
-      <span class="metric-value">${avgHorizon.toLocaleString('es-ES')} km</span>
-      <span class="metric-note is-ok">Hasta próximo reperfilado</span>
+      <span class="metric-value">${avgHorizonTxt}</span>
+      <span class="metric-note ${measuredCount > 0 ? 'is-ok' : ''}">${measuredCount > 0 ? `Sobre ${measuredCount} Uds. medidas` : `Sin unidades medidas todavía`}</span>
     </div>
   `;
 
-  const urgentCards = items.filter(i => i.an.kmToLathe <= 15000).slice(0, 8);
+  const urgentCards = items.filter(i => isNum(i.an.kmToLathe) && i.an.kmToLathe <= 15000).slice(0, 8);
   if (!urgentCards.length) {
-    alertsGrid.innerHTML = `<p class="panel-subtitle">Ninguna composición requiere entrada a torno en los próximos 15.000 km.</p>`;
+    alertsGrid.innerHTML = `<p class="panel-subtitle">${measuredCount > 0 ? 'Ninguna composición medida requiere entrada a torno en los próximos 15.000 km.' : 'Sin mediciones registradas todavía. Al introducir cotas aparecerán aquí las alertas de torno.'}</p>`;
   } else {
     alertsGrid.innerHTML = urgentCards.map(item => {
       const { unit, an } = item;
@@ -2777,21 +2922,20 @@ function renderPredictiveCalendar() {
             <span class="status-chip ${isCrit ? 'chip-crit' : 'chip-warn'}">${an.kmToLathe.toLocaleString('es-ES')} km</span>
           </div>
           <div class="pred-alert-meta">
-            <span>Limitante: ${an.limitingParam}</span>
-            <span>Fecha est.: ${an.estDateStr}</span>
-            <span>Tasa: ${an.activeRate}</span>
+            <span>Limitante: ${escapeHtml(an.limitingParam)}</span>
+            <span>Fecha est.: ${escapeHtml(an.estDateStr)}</span>
+            <span>Tasa: ${escapeHtml(an.activeRate)}</span>
             <span>Días rest.: ${an.daysRemaining} d</span>
           </div>
-          <span class="data-label im-sync-label">${imNote}</span>
+          <span class="data-label im-sync-label">${escapeHtml(imNote)}</span>
         </div>
       `;
     }).join('');
   }
 
   const filtered = items.filter(item => {
-    const isCrit = item.an.kmToLathe <= 5000;
-    const isWarn = !isCrit && item.an.kmToLathe <= 15000;
-    const st = isCrit ? `CRIT` : isWarn ? `WARN` : `OK`;
+    const hasKm = isNum(item.an.kmToLathe);
+    const st = !hasKm ? `NODATA` : item.an.kmToLathe <= 5000 ? `CRIT` : item.an.kmToLathe <= 15000 ? `WARN` : `OK`;
     if (seriesFilter !== `ALL` && item.unit.series !== seriesFilter) return false;
     if (statusFilter !== `ALL` && st !== statusFilter) return false;
     if (search && !item.unit.id.toLowerCase().includes(search) && !item.unit.comp.toLowerCase().includes(search)) return false;
@@ -2806,21 +2950,22 @@ function renderPredictiveCalendar() {
   tbody.innerHTML = filtered.map(item => {
     const { unit, an } = item;
     const r = SERIES_RULES[unit.series];
-    const isCrit = an.kmToLathe <= 5000;
-    const isWarn = !isCrit && an.kmToLathe <= 15000;
-    const chipCls = isCrit ? `chip-crit` : isWarn ? `chip-warn` : `chip-ok`;
-    const chipLbl = isCrit ? `CRÍTICO` : isWarn ? `ALERTA` : `NORMAL`;
+    const hasKm = isNum(an.kmToLathe);
+    const isCrit = hasKm && an.kmToLathe <= 5000;
+    const isWarn = hasKm && !isCrit && an.kmToLathe <= 15000;
+    const chipCls = !hasKm ? `chip-nodata` : isCrit ? `chip-crit` : isWarn ? `chip-warn` : `chip-ok`;
+    const chipLbl = !hasKm ? `SIN DATOS` : isCrit ? `CRÍTICO` : isWarn ? `ALERTA` : `NORMAL`;
     return `
       <tr data-select-unit="${escapeHtml(unit.id)}" data-target-tab="torno">
         <td><strong>${escapeHtml(unit.id)}</strong> <span class="mono-val sub-muted">· ${escapeHtml(unit.comp)}</span><br><span class="data-label">${escapeHtml(r.label)}</span></td>
-        <td class="num-col">${unit.km.toLocaleString('es-ES')}</td>
-        <td class="num-col">${formatNum(an.stats.minDia)} mm</td>
-        <td class="num-col">${formatNum(an.stats.minSd)} mm</td>
-        <td>${an.limitingParam}</td>
-        <td class="num-col">${an.activeRate}</td>
-        <td class="num-col">${an.kmToLathe.toLocaleString('es-ES')} km</td>
-        <td class="num-col">${an.daysRemaining} d</td>
-        <td class="num-col">${an.estDateStr}</td>
+        <td class="num-col">${unit.km > 0 ? unit.km.toLocaleString('es-ES') : '--'}</td>
+        <td class="num-col">${formatMm(an.stats.minDia)}</td>
+        <td class="num-col">${formatMm(an.stats.minSd)}</td>
+        <td>${escapeHtml(an.limitingParam)}</td>
+        <td class="num-col">${escapeHtml(an.activeRate)}</td>
+        <td class="num-col">${formatKm(an.kmToLathe)}</td>
+        <td class="num-col">${isNum(an.daysRemaining) ? an.daysRemaining + ' d' : '--'}</td>
+        <td class="num-col">${escapeHtml(an.estDateStr)}</td>
         <td><span class="status-chip ${chipCls}">${chipLbl}</span></td>
       </tr>
     `;
@@ -2852,22 +2997,22 @@ function renderAnalyticsTab() {
     cardsEl.innerHTML = `
       <div class="metric-tile">
         <span class="data-label">Tasa Ø / 10k km</span>
-        <span class="metric-value">${formatNum(an.rateDia10k, 2)} mm</span>
+        <span class="metric-value">${formatMm(an.rateDia10k, 2)}</span>
         <span class="metric-note is-info">Desgaste radial en banda</span>
       </div>
       <div class="metric-tile">
         <span class="data-label">Tasa Sd / 10k km</span>
-        <span class="metric-value">${formatNum(an.rateSd10k, 2)} mm</span>
+        <span class="metric-value">${formatMm(an.rateSd10k, 2)}</span>
         <span class="metric-note is-warn">Adelgazamiento de pestaña</span>
       </div>
       <div class="metric-tile">
         <span class="data-label">Tasa qR / 10k km</span>
-        <span class="metric-value">${formatNum(an.rateQr10k, 2)} mm</span>
+        <span class="metric-value">${formatMm(an.rateQr10k, 2)}</span>
         <span class="metric-note is-info">Verticalización de flanco</span>
       </div>
       <div class="metric-tile">
         <span class="data-label">Tasa ΔØ / 10k km</span>
-        <span class="metric-value">${formatNum(an.rateDelta10k, 2)} mm</span>
+        <span class="metric-value">${formatMm(an.rateDelta10k, 2)}</span>
         <span class="metric-note is-ok">Deriva asimétrica eje/bogie</span>
       </div>
     `;
@@ -2984,21 +3129,30 @@ function loadSampleInforEam() {
   const wheels = getAllUnitWheels(unit);
   const lines = [];
 
-  wheels.forEach(item => {
+  const todayParts = getTodayIso().split('-');
+  const todayEs = `${todayParts[2]}/${todayParts[1]}/${todayParts[0]}`;
+
+  wheels.forEach((item, idx) => {
     const eq = `${unit.id}-${item.car.plate}`;
     const sideCode = item.wheel.side === `D` ? `RD` : `RI`;
     const base = `${eq}\tRODADURA ${item.car.plate}\tINSP-ROD-01\tE${item.axle.axleNum}-${sideCode}\tEje ${item.axle.axleNum}\tRueda ${item.wheel.side}`;
-    const dStr = formatNum(round1(item.wheel.dia - 0.3));
-    const sdStr = `${formatNum(round1(item.wheel.sd - 0.1))},`;
-    const shStr = formatNum(round1(item.wheel.sh + 0.2));
-    const qrStr = formatNum(round1(item.wheel.qr - 0.1));
+    const refDia = isNum(item.wheel.dia) ? item.wheel.dia - 0.3 : (r.diaNom - 14.0 - (idx % 3) * 0.2);
+    const refSd = isNum(item.wheel.sd) ? item.wheel.sd - 0.1 : (r.sdNom - 1.8);
+    const refSh = isNum(item.wheel.sh) ? item.wheel.sh + 0.2 : (r.shNom + 1.2);
+    const refQr = isNum(item.wheel.qr) ? item.wheel.qr - 0.1 : (r.qrNom - 0.8);
+    const refDci = isNum(item.axle.dci) ? item.axle.dci : r.dciNom;
 
-    lines.push(`${base}\tM1\tDMRD\t${dStr}\tmm\t${r.diaMin}\t${r.diaNom}\t30/11/2026\tOK`);
-    lines.push(`${base}\tM2\tESPS\t${sdStr}\tmm\t${r.sdMin}\t${r.sdNom}\t30/11/2026\tOK`);
-    lines.push(`${base}\tM3\tALPS\t${shStr}\tmm\t${r.shMin}\t${r.shMax}\t30/11/2026\tOK`);
-    lines.push(`${base}\tM4\tQR\t${qrStr}\tmm\t${r.qrMin}\t13\t30/11/2026\tOK`);
+    const dStr = formatNum(round1(refDia));
+    const sdStr = `${formatNum(round1(refSd))},`;
+    const shStr = formatNum(round1(refSh));
+    const qrStr = formatNum(round1(refQr));
+
+    lines.push(`${base}\tM1\tDMRD\t${dStr}\tmm\t${r.diaMin}\t${r.diaNom}\t${todayEs}\tOK`);
+    lines.push(`${base}\tM2\tESPS\t${sdStr}\tmm\t${r.sdMin}\t${r.sdNom}\t${todayEs}\tOK`);
+    lines.push(`${base}\tM3\tALPS\t${shStr}\tmm\t${r.shMin}\t${r.shMax}\t${todayEs}\tOK`);
+    lines.push(`${base}\tM4\tQR\t${qrStr}\tmm\t${r.qrMin}\t13\t${todayEs}\tOK`);
     if (item.wheel.side === `D`) {
-      lines.push(`${base}\tM5\tDSCI\t${formatNum(item.axle.dci)}\tmm\t${r.dciMin}\t${r.dciMax}\t30/11/2026\tOK`);
+      lines.push(`${base}\tM5\tDSCI\t${formatNum(round1(refDci))}\tmm\t${r.dciMin}\t${r.dciMax}\t${todayEs}\tOK`);
     }
   });
 
@@ -3098,8 +3252,9 @@ function parseInforEamText() {
   let warnings = 0;
   let errors = 0;
 
-  const kmVal = parseInt(String((kmInput || {}).value || unit.km), 10);
-  const kmRegression = Number.isFinite(kmVal) && kmVal < unit.km;
+  const kmRaw = String((kmInput || {}).value || '').trim();
+  const kmVal = kmRaw !== '' ? parseInt(kmRaw, 10) : unit.km;
+  const kmRegression = unit.km > 0 && Number.isFinite(kmVal) && kmVal < unit.km;
   if (kmRegression) warnings++;
 
   const carLocalAxleIndex = new Map();
@@ -3136,15 +3291,21 @@ function parseInforEamText() {
 
     let note = `OK`;
     let sev = `ok`;
-    if (sd > 45 || sh > 50 || qr > 25 || dia > r.diaNom + 20 || dia < r.diaMin - 40) {
+    const badDecimal =
+      (isNum(sd) && (sd > 45 || sd <= 0)) ||
+      (isNum(sh) && (sh > 50 || sh <= 0)) ||
+      (isNum(qr) && (qr > 25 || qr <= 0)) ||
+      (isNum(dia) && (dia > r.diaNom + 20 || dia < r.diaMin - 40));
+
+    if (badDecimal) {
       note = `Error decimal incoherente`;
       sev = `crit`;
       errors++;
-    } else if (dci < r.dciMin || dci > r.dciMax) {
+    } else if (isNum(dci) && (dci < r.dciMin || dci > r.dciMax)) {
       note = `DCI fuera de ${r.dciMin}–${r.dciMax}`;
       sev = `crit`;
       errors++;
-    } else if (dia > item.wheel.dia + 0.8 && (typeSel ? typeSel.value : `PV`) !== `DT`) {
+    } else if (isNum(dia) && isNum(item.wheel.dia) && dia > item.wheel.dia + 0.8 && (typeSel ? typeSel.value : `PV`) !== `DT`) {
       note = `Regresión Ø (+${formatNum(dia - item.wheel.dia)} mm)`;
       sev = `warn`;
       warnings++;
@@ -3200,7 +3361,7 @@ function commitInforEamToUnit() {
   const unit = appState.units.find(u => u.id === parsedEamCache.unitId);
   if (!unit) return;
 
-  if (Number.isFinite(parsedEamCache.kmVal) && parsedEamCache.kmVal >= unit.km) {
+  if (Number.isFinite(parsedEamCache.kmVal) && parsedEamCache.kmVal >= 0 && (unit.km === 0 || parsedEamCache.kmVal >= unit.km)) {
     unit.km = parsedEamCache.kmVal;
   }
 
@@ -3244,18 +3405,35 @@ function computeLathePlan(unit) {
   const sdManualRaw = parseFloat(String((document.getElementById('lathe-sd-target') || {}).value || '').replace(',', '.'));
 
   const allWheels = getAllUnitWheels(unit);
-  let targetWheels = allWheels;
+  const measuredWheels = allWheels.filter(w => isNum(w.wheel.dia) && isNum(w.wheel.sd));
+  if (!measuredWheels.length) {
+    return {
+      hasData: false,
+      rows: [],
+      scope,
+      bogieCrossWarning: null,
+      govPostDia: null,
+      govWheelLabel: `--`,
+      useEcon: false,
+      sdTarget: r.sdNom,
+      k,
+      avgCut: null,
+      minPostDia: null,
+      savedMm: null
+    };
+  }
 
+  let targetWheels = measuredWheels;
   let critBogieKey = null;
   let worstDia = Infinity;
-  allWheels.forEach(w => {
+  measuredWheels.forEach(w => {
     if (w.wheel.dia < worstDia) {
       worstDia = w.wheel.dia;
       critBogieKey = `${w.car.plate}-${w.bogie.bogieNum}`;
     }
   });
   if (scope === `BOGIE` && critBogieKey) {
-    targetWheels = allWheels.filter(w => `${w.car.plate}-${w.bogie.bogieNum}` === critBogieKey);
+    targetWheels = measuredWheels.filter(w => `${w.car.plate}-${w.bogie.bogieNum}` === critBogieKey);
   }
 
   const minDiaInput = Math.min(...targetWheels.map(w => w.wheel.dia));
@@ -3276,7 +3454,6 @@ function computeLathePlan(unit) {
     return { item, minCutForProfile, postDiaRaw };
   });
 
-  // Step 2: Match wheels within axle (<= maxDeltaAxle), bogie (<= maxDeltaBogie), car (<= maxDeltaCar) & unit (<= maxDeltaUnit)
   const carMinPost = new Map();
   const bogieMinPost = new Map();
   const axleMinPost = new Map();
@@ -3331,13 +3508,14 @@ function computeLathePlan(unit) {
     const simPostMap = new Map(rows.map(row => [row.wheel.key, row.postDia]));
     const carDiasPost = [];
     const unitDiasPost = [];
-    allWheels.forEach(item => {
+    measuredWheels.forEach(item => {
       const d = turnedKeys.has(item.wheel.key) ? simPostMap.get(item.wheel.key) : item.wheel.dia;
+      if (!isNum(d)) return;
       unitDiasPost.push(d);
       if (item.car.plate === turnedCarPlate) carDiasPost.push(d);
     });
-    const postCarDelta = round1(Math.max(...carDiasPost) - Math.min(...carDiasPost));
-    const postUnitDelta = round1(Math.max(...unitDiasPost) - Math.min(...unitDiasPost));
+    const postCarDelta = carDiasPost.length >= 2 ? round1(Math.max(...carDiasPost) - Math.min(...carDiasPost)) : 0;
+    const postUnitDelta = unitDiasPost.length >= 2 ? round1(Math.max(...unitDiasPost) - Math.min(...unitDiasPost)) : 0;
     if (postCarDelta > r.maxDeltaCar || postUnitDelta > r.maxDeltaUnit) {
       bogieCrossWarning = `Tornear solo el bogie crítico provocaría ΔØ coche ${formatNum(postCarDelta)} mm (lím. ${r.maxDeltaCar}) / ΔØ unidad ${formatNum(postUnitDelta)} mm (lím. ${r.maxDeltaUnit}). Se recomienda seleccionar "Composición completa".`;
     }
@@ -3347,7 +3525,7 @@ function computeLathePlan(unit) {
   const minPostDia = Math.min(...rows.map(row => row.postDia));
   const savedMm = round1(Math.max(0, (r.sdNom - sdTarget) * k));
 
-  return { rows, scope, bogieCrossWarning, govPostDia: round1(govPostDia), govWheelLabel, useEcon, sdTarget, k, avgCut, minPostDia, savedMm };
+  return { hasData: true, rows, scope, bogieCrossWarning, govPostDia: round1(govPostDia), govWheelLabel, useEcon, sdTarget, k, avgCut, minPostDia, savedMm };
 }
 
 function toggleLatheCommitBtn() {
@@ -3356,7 +3534,7 @@ function toggleLatheCommitBtn() {
   const unit = getActiveUnit();
   const plan = computeLathePlan(unit);
   const r = SERIES_RULES[unit.series];
-  const blocked = plan.minPostDia < r.diaMin;
+  const blocked = !plan.hasData || !isNum(plan.minPostDia) || plan.minPostDia < r.diaMin;
   if (btn && cb) {
     btn.disabled = !cb.checked || blocked;
   }
@@ -3375,11 +3553,41 @@ function renderLatheSimulator() {
 
   if (titleEl) titleEl.textContent = `Simulador de Torno de Foso — Unidad ${unit.id} (${r.label})`;
 
+  if (!plan.hasData) {
+    kpiEl.innerHTML = `
+      <div class="metric-tile">
+        <span class="data-label">Rueda Gobernante</span>
+        <span class="metric-value">--</span>
+        <span class="metric-note">Sin mediciones Ø y Sd</span>
+      </div>
+      <div class="metric-tile">
+        <span class="data-label">Perfil Consigna</span>
+        <span class="metric-value">Sd ${formatNum(r.sdNom)} mm</span>
+        <span class="metric-note is-info">Referencia nominal ${escapeHtml(r.label)}</span>
+      </div>
+      <div class="metric-tile">
+        <span class="data-label">Desbaste Medio (k=${formatNum(plan.k, 2)})</span>
+        <span class="metric-value">--</span>
+        <span class="metric-note">Pendiente de entrada de cotas</span>
+      </div>
+      <div class="metric-tile">
+        <span class="data-label">Ahorro de Acero</span>
+        <span class="metric-value">--</span>
+        <span class="metric-note">Económico si Ø ≤ ${r.econTriggerDia} mm</span>
+      </div>
+    `;
+    recEl.className = `callout callout-info`;
+    recEl.innerHTML = `<p class="callout-title">Sin mediciones de rodadura en la unidad ${escapeHtml(unit.id)}</p><p class="callout-body">Introduce diámetros Ø y espesores Sd (en Gemelo Digital o mediante Ingestión InforEAM) para calcular la consigna óptima de torneado.</p>`;
+    tbody.innerHTML = `<tr><td colspan="9" class="sub-muted">No hay ruedas medidas con Ø y Sd en esta unidad.</td></tr>`;
+    toggleLatheCommitBtn();
+    return;
+  }
+
   kpiEl.innerHTML = `
     <div class="metric-tile">
       <span class="data-label">Rueda Gobernante</span>
-      <span class="metric-value">${formatNum(plan.govPostDia)} mm</span>
-      <span class="metric-note is-info">${plan.govWheelLabel}</span>
+      <span class="metric-value">${formatMm(plan.govPostDia)}</span>
+      <span class="metric-note is-info">${escapeHtml(plan.govWheelLabel)}</span>
     </div>
     <div class="metric-tile">
       <span class="data-label">Perfil Consigna</span>
@@ -3389,7 +3597,7 @@ function renderLatheSimulator() {
     <div class="metric-tile">
       <span class="data-label">Desbaste Medio (k=${formatNum(plan.k, 2)})</span>
       <span class="metric-value">-${formatNum(plan.avgCut)} mm</span>
-      <span class="metric-note is-warn">Mín. post-torno: ${formatNum(plan.minPostDia)} mm</span>
+      <span class="metric-note is-warn">Mín. post-torno: ${formatMm(plan.minPostDia)}</span>
     </div>
     <div class="metric-tile">
       <span class="data-label">Ahorro de Acero</span>
@@ -3416,15 +3624,15 @@ function renderLatheSimulator() {
     const chipCls = row.margin < 0 ? `chip-crit` : row.cutTotal > 10 ? `chip-warn` : `chip-ok`;
     return `
       <tr>
-        <td>${row.carPlate} · ${row.bogieLabel}</td>
-        <td class="mono-val">Eje ${row.axleNum} [${row.side}]</td>
-        <td class="num-col">${formatNum(row.diaIn)} mm</td>
-        <td class="num-col">${formatNum(row.sdIn)} mm</td>
-        <td class="num-col">${formatNum(row.sdTarget)} mm</td>
+        <td>${escapeHtml(row.carPlate)} · ${escapeHtml(row.bogieLabel)}</td>
+        <td class="mono-val">Eje ${row.axleNum} [${escapeHtml(row.side)}]</td>
+        <td class="num-col">${formatMm(row.diaIn)}</td>
+        <td class="num-col">${formatMm(row.sdIn)}</td>
+        <td class="num-col">${formatMm(row.sdTarget)}</td>
         <td class="num-col">-${formatNum(row.cutTotal)} mm</td>
-        <td class="num-col"><strong>${formatNum(row.postDia)} mm</strong></td>
-        <td class="num-col">${formatNum(row.margin)} mm</td>
-        <td><span class="status-chip ${chipCls}">${row.dict}</span></td>
+        <td class="num-col"><strong>${formatMm(row.postDia)}</strong></td>
+        <td class="num-col">${formatMm(row.margin)}</td>
+        <td><span class="status-chip ${chipCls}">${escapeHtml(row.dict)}</span></td>
       </tr>
     `;
   }).join('');
@@ -3439,8 +3647,8 @@ function applyLatheSimulationAsDT() {
   const unit = getActiveUnit();
   const r = SERIES_RULES[unit.series];
   const plan = computeLathePlan(unit);
-  if (plan.minPostDia < r.diaMin) {
-    showToast(`Operación bloqueada: el diámetro resultante cae por debajo de ${r.diaMin} mm.`);
+  if (!plan.hasData || !isNum(plan.minPostDia) || plan.minPostDia < r.diaMin) {
+    showToast(`Operación bloqueada: sin mediciones válidas o el diámetro resultante cae por debajo de ${r.diaMin} mm.`);
     return;
   }
 
@@ -3524,15 +3732,15 @@ function buildUnitSummaryRow(unit) {
     seriesLabel: r ? r.label : unit.series,
     km: unit.km,
     kmPerDay: unit.kmPerDay,
-    minDia: an.stats.minDia,
-    minSd: an.stats.minSd,
-    minQr: an.stats.minQr,
-    maxAxle: an.deltas.maxAxle,
-    maxBogie: an.deltas.maxBogie,
+    minDia: isNum(an.stats.minDia) ? an.stats.minDia : '',
+    minSd: isNum(an.stats.minSd) ? an.stats.minSd : '',
+    minQr: isNum(an.stats.minQr) ? an.stats.minQr : '',
+    maxAxle: isNum(an.deltas.maxAxle) ? an.deltas.maxAxle : '',
+    maxBogie: isNum(an.deltas.maxBogie) ? an.deltas.maxBogie : '',
     limitingParam: an.limitingParam,
-    kmToLathe: an.kmToLathe,
+    kmToLathe: isNum(an.kmToLathe) ? an.kmToLathe : '',
     estDateStr: an.estDateStr,
-    status: sum.status
+    status: sum.status === 'NODATA' ? 'SIN DATOS' : sum.status
   };
 }
 
@@ -3857,28 +4065,35 @@ function handleImportJsonFile(event) {
   event.target.value = ``;
 }
 
-function handleResetFleetData(btn) {
+async function handleResetFleetData(btn) {
   if (!btn) return;
   if (btn.dataset.armed !== 'true') {
     btn.dataset.armed = 'true';
-    btn.textContent = `Confirmar Restauración`;
+    btn.textContent = `Confirmar Puesta a 0`;
     setTimeout(() => {
       if (btn.dataset.armed === 'true') {
         btn.dataset.armed = 'false';
-        btn.textContent = `Restaurar Flota`;
+        btn.textContent = `Poner Flota a 0`;
       }
-    }, 4000);
+    }, 4500);
     return;
   }
   btn.dataset.armed = 'false';
-  btn.textContent = `Restaurar Flota`;
-  appState.units = buildInitialFleetUnits();
-  appState.activeUnitId = `8.106`;
+  btn.textContent = `Poner Flota a 0`;
+  appState.units = buildEmptyFleetUnits();
+  appState.activeUnitId = `8.101`;
   appState.selectedWheelKey = null;
   populateUnitSelectors();
   renderAllActiveViews();
-  persistState('ALL');
-  showToast(`Flota restaurada a valores iniciales de referencia SFM (30 unidades).`);
+  saveFleetLocalOnly();
+  if (sheetsConfig && sheetsConfig.webAppUrl && sheetsConfig.token) {
+    const ok = await pushUnitsToSheets(appState.units, true);
+    if (ok) {
+      showToast(`Flota puesta a 0 (SIN DATOS) en navegador y Google Sheets (30 unidades limpias).`);
+      return;
+    }
+  }
+  showToast(`Flota puesta a 0 (SIN DATOS) en modo local. Lista para introducir mediciones reales.`);
 }
 
 function saveFleetLocalOnly() {
