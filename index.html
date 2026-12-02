@@ -1,0 +1,4028 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="artifact-type" content="dashboard">
+<meta name="design-style" content="aurora">
+<title>SFM WheelTrack Pro — Gestión de Rodadura Ferroviaria</title>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.5.1/dist/chart.umd.min.js"></script>
+<style>
+:root {
+  color-scheme: dark;
+
+  /* Aurora palette */
+  --background: #0c1214;
+  --surface-container-low: #111a1e;
+  --surface-container: #152024;
+  --surface-container-high: #1c2a30;
+
+  --on-surface: #edf3f5;
+  --on-surface-variant: #94a8b0;
+
+  --outline: #38515c;
+  --outline-variant: #213138;
+
+  --primary: #63c7d6;
+  --on-primary: #081214;
+  --primary-container: #163840;
+  --on-primary-container: #c7f0f7;
+  --secondary: #5d7882;
+  --tertiary: #87d69b;
+  --error: #f27474;
+  --on-error: #1a0606;
+
+  /* Data series */
+  --data-1: #63c7d6;
+  --data-2: #87d69b;
+  --data-3: #e8b954;
+  --data-4: #f08c70;
+  --data-context: #415861;
+
+  /* Semantic & focus */
+  --positive: #87d69b;
+  --warning: #e8b954;
+  --focus: #63c7d6;
+
+  /* Subtle wheel life-remaining border highlights */
+  --wheel-crit-border: rgba(242, 116, 116, 0.85);
+  --wheel-crit-glow: inset 0 0 6px rgba(242, 116, 116, 0.22);
+  --wheel-warn-border: rgba(232, 185, 84, 0.78);
+  --wheel-warn-glow: inset 0 0 6px rgba(232, 185, 84, 0.16);
+
+  /* Fonts */
+  --font-headline: 'Instrument Sans', sans-serif;
+  --font-body: 'Plus Jakarta Sans', sans-serif;
+  --font-label: 'Geist Mono', monospace;
+
+  /* Shape */
+  --rounded: 0.5rem;
+  --rounded-lg: 0.75rem;
+  --rounded-full: 9999px;
+
+  /* Effects */
+  --hairline: 1px solid var(--outline-variant);
+  --hairline-strong: 1px solid var(--outline);
+  --panel-gradient: linear-gradient(180deg, #162226 0%, #111a1e 100%);
+  --heading-tracking: -0.025em;
+  --label-tracking: 0.06em;
+  --sage-tint: color-mix(in srgb, var(--tertiary) 13%, transparent);
+  --cyan-tint: color-mix(in srgb, var(--primary) 13%, transparent);
+  --amber-tint: color-mix(in srgb, var(--warning) 14%, transparent);
+  --error-tint: color-mix(in srgb, var(--error) 14%, transparent);
+  --sage-border: color-mix(in srgb, var(--tertiary) 40%, transparent);
+  --amber-border: color-mix(in srgb, var(--warning) 45%, transparent);
+  --error-border: color-mix(in srgb, var(--error) 50%, transparent);
+  --cyan-border: color-mix(in srgb, var(--primary) 45%, transparent);
+  --scrim: color-mix(in srgb, var(--background) 80%, transparent);
+  --focus-ring: 0 0 0 2px var(--cyan-tint);
+  --wheel-selected-ring: 0 0 0 2px var(--primary);
+
+  /* Type scale */
+  --display-size: clamp(1.625rem, 1.35rem + 1vw, 2.125rem);
+  --headline-size: clamp(1.1875rem, 1.05rem + 0.45vw, 1.4375rem);
+  --subhead-size: clamp(1.0rem, 0.95rem + 0.25vw, 1.125rem);
+  --body-size: clamp(0.9375rem, 0.9rem + 0.15vw, 1rem);
+  --label-size: 0.75rem;
+
+  /* Spacing */
+  --space-xs: 0.25rem;
+  --space-sm: 0.5rem;
+  --space-md: 1rem;
+  --space-lg: 1.5rem;
+  --space-xl: 2.5rem;
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-micro: 120ms;
+  --dur-short: 220ms;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body {
+  overflow-x: clip;
+  margin: 0;
+  padding: 0;
+  background-color: var(--background);
+  color: var(--on-surface);
+  font-family: var(--font-body);
+  font-size: var(--body-size);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+header { position: static !important; }
+button, input, select, textarea { font-family: inherit; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+.app-shell {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: var(--space-lg);
+  display: grid;
+  gap: var(--space-lg);
+}
+.app-shell * { min-width: 0; }
+
+/* Header */
+.top-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding-bottom: var(--space-md);
+  border-bottom: var(--hairline);
+}
+.header-title-block { display: flex; flex-direction: column; gap: var(--space-xs); }
+.header-title {
+  margin: 0;
+  font-family: var(--font-headline);
+  font-weight: 600;
+  font-size: var(--display-size);
+  letter-spacing: var(--heading-tracking);
+  line-height: 1.1;
+}
+.header-subtitle { margin: 0; font-size: var(--body-size); color: var(--on-surface-variant); }
+
+.header-storage-cluster {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-sm);
+  margin-left: auto;
+}
+.storage-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-xs) var(--space-sm);
+  min-height: 44px;
+  background: var(--surface-container);
+  border: var(--hairline);
+  border-radius: var(--rounded);
+  font-family: var(--font-label);
+  font-size: var(--label-size);
+  color: var(--on-surface-variant);
+}
+.storage-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--rounded-full);
+  background: var(--tertiary);
+  flex-shrink: 0;
+}
+.storage-dot.is-sheets { background: var(--primary); }
+.storage-dot.is-sync-warn { background: var(--warning); }
+.storage-dot.is-sync-err { background: var(--error); }
+.hidden-input { display: none; }
+
+/* Buttons */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-xs);
+  min-height: 44px;
+  padding: 0 var(--space-md);
+  border-radius: var(--rounded);
+  border: var(--hairline-strong);
+  background: var(--surface-container);
+  color: var(--on-surface);
+  font-family: var(--font-headline);
+  font-weight: 600;
+  font-size: 0.875rem;
+  cursor: pointer;
+  transition: background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out), transform var(--dur-micro) var(--ease-out);
+  white-space: nowrap;
+}
+.btn:hover:not(:disabled) { background: var(--surface-container-high); border-color: var(--primary); }
+.btn:active:not(:disabled) { transform: translateY(1px); }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn-primary { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
+.btn-primary:hover:not(:disabled) { background: var(--on-primary-container); border-color: var(--on-primary-container); }
+.btn-warning { background: var(--amber-tint); color: var(--warning); border-color: var(--amber-border); }
+.btn-warning:hover:not(:disabled) { background: var(--surface-container-high); }
+.btn-danger { background: var(--error-tint); color: var(--error); border-color: var(--error-border); }
+.btn-sm { min-height: 36px; padding: 0 var(--space-sm); font-size: var(--label-size); font-family: var(--font-label); }
+
+/* Navigation & Unit Bar */
+.control-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: var(--space-md);
+  background: var(--panel-gradient);
+  border: var(--hairline);
+  border-radius: var(--rounded-lg);
+  padding: var(--space-md);
+}
+.nav-tabs { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+.tab-btn {
+  min-height: 44px;
+  padding: 0 var(--space-md);
+  border-radius: var(--rounded);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--on-surface-variant);
+  font-family: var(--font-headline);
+  font-weight: 600;
+  font-size: 0.9375rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out);
+}
+.tab-btn:hover { background: var(--surface-container-high); color: var(--on-surface); }
+.tab-btn.is-active { background: var(--cyan-tint); color: var(--primary); border-color: var(--cyan-border); }
+.unit-selector-wrap { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-sm); }
+
+/* Tab Views */
+.tab-view { display: none; gap: var(--space-lg); }
+.tab-view.is-active { display: grid; }
+
+/* Form controls */
+.field-group { display: flex; flex-direction: column; gap: var(--space-xs); }
+.field-label {
+  font-family: var(--font-label);
+  font-size: var(--label-size);
+  letter-spacing: var(--label-tracking);
+  text-transform: uppercase;
+  color: var(--on-surface-variant);
+}
+.input-control, .select-control, .textarea-control {
+  min-height: 44px;
+  background: var(--background);
+  color: var(--on-surface);
+  border: var(--hairline-strong);
+  border-radius: var(--rounded);
+  padding: 0.5rem 0.75rem;
+  font-size: 0.9375rem;
+  transition: border-color var(--dur-micro) var(--ease-out), box-shadow var(--dur-micro) var(--ease-out);
+}
+.select-control { padding-right: 2.25rem; font-family: var(--font-label); }
+.input-control.is-mono { font-family: var(--font-label); font-variant-numeric: tabular-nums; }
+.input-control:focus, .select-control:focus, .textarea-control:focus {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: var(--focus-ring);
+}
+.input-control.state-error { border-color: var(--error); background: var(--error-tint); }
+.input-control.state-warn { border-color: var(--warning); background: var(--amber-tint); }
+.textarea-control {
+  min-height: 150px;
+  font-family: var(--font-label);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  resize: vertical;
+  width: 100%;
+}
+.checkbox-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  font-size: 0.875rem;
+  color: var(--on-surface);
+  cursor: pointer;
+  min-height: 44px;
+}
+.checkbox-label input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
+/* Panels */
+.panel {
+  background: var(--panel-gradient);
+  border: var(--hairline);
+  border-radius: var(--rounded-lg);
+  padding: var(--space-lg);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+.panel-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+.section-title {
+  margin: 0;
+  font-family: var(--font-headline);
+  font-weight: 600;
+  font-size: var(--headline-size);
+  letter-spacing: var(--heading-tracking);
+}
+.sub-section-title {
+  margin: 0;
+  font-family: var(--font-headline);
+  font-weight: 600;
+  font-size: var(--subhead-size);
+  letter-spacing: var(--heading-tracking);
+}
+.panel-subtitle { margin: 0; font-size: 0.875rem; color: var(--on-surface-variant); }
+.data-label {
+  font-family: var(--font-label);
+  font-size: var(--label-size);
+  letter-spacing: var(--label-tracking);
+  text-transform: uppercase;
+  color: var(--on-surface-variant);
+}
+.mono-val { font-family: var(--font-label); font-variant-numeric: tabular-nums; }
+
+/* Grids */
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+  gap: var(--space-md);
+}
+.metric-tile {
+  background: var(--panel-gradient);
+  border: var(--hairline);
+  border-radius: var(--rounded-lg);
+  padding: var(--space-md) var(--space-lg);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+.metric-value {
+  font-family: var(--font-headline);
+  font-weight: 600;
+  font-size: clamp(1.5rem, 1.25rem + 0.8vw, 1.875rem);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--heading-tracking);
+  line-height: 1.15;
+}
+.metric-note { font-family: var(--font-label); font-size: var(--label-size); color: var(--on-surface-variant); }
+.metric-note.is-ok { color: var(--tertiary); }
+.metric-note.is-warn { color: var(--warning); }
+.metric-note.is-crit { color: var(--error); }
+.metric-note.is-info { color: var(--primary); }
+
+.two-col-asymmetric {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: var(--space-lg);
+  align-items: start;
+}
+.inspector-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr));
+  gap: var(--space-sm);
+  align-items: end;
+}
+.charts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(440px, 100%), 1fr));
+  gap: var(--space-lg);
+}
+.chart-box {
+  position: relative;
+  min-height: 320px;
+  height: 320px;
+  width: 100%;
+  background: var(--background);
+  border: var(--hairline);
+  border-radius: var(--rounded);
+  padding: var(--space-md);
+}
+.chart-box-tall { min-height: 340px; height: 340px; }
+
+.filters-row { display: flex; flex-wrap: wrap; gap: var(--space-sm); align-items: end; }
+.legend-cluster { display: flex; gap: var(--space-sm); flex-wrap: wrap; align-items: center; }
+.action-row { display: flex; flex-wrap: wrap; gap: var(--space-sm); align-items: center; }
+.action-row-between { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-sm); align-items: center; }
+
+/* Callouts */
+.callout {
+  border-radius: var(--rounded);
+  padding: var(--space-md);
+  border: var(--hairline);
+  background: var(--surface-container-low);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+.callout-ok { background: var(--sage-tint); border-color: var(--sage-border); }
+.callout-warn { background: var(--amber-tint); border-color: var(--amber-border); }
+.callout-crit { background: var(--error-tint); border-color: var(--error-border); }
+.callout-info { background: var(--cyan-tint); border-color: var(--cyan-border); }
+.callout-title {
+  margin: 0;
+  font-family: var(--font-headline);
+  font-weight: 600;
+  font-size: 0.9375rem;
+}
+.callout-body { margin: 0; font-size: 0.875rem; color: var(--on-surface-variant); }
+.callout.is-hidden { display: none; }
+
+/* Status chips */
+.status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: 2px var(--space-sm);
+  border-radius: var(--rounded);
+  font-family: var(--font-label);
+  font-size: var(--label-size);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.chip-ok { background: var(--sage-tint); color: var(--tertiary); border: 1px solid var(--sage-border); }
+.chip-warn { background: var(--amber-tint); color: var(--warning); border: 1px solid var(--amber-border); }
+.chip-crit { background: var(--error-tint); color: var(--error); border: 1px solid var(--error-border); }
+.chip-info { background: var(--cyan-tint); color: var(--primary); border: 1px solid var(--cyan-border); }
+
+/* Tables */
+.table-scroll {
+  overflow-x: auto;
+  border: var(--hairline);
+  border-radius: var(--rounded);
+  background: var(--background);
+}
+table.data-table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+table.data-table th {
+  text-align: left;
+  padding: 0.65rem 0.75rem;
+  font-family: var(--font-label);
+  font-size: var(--label-size);
+  letter-spacing: var(--label-tracking);
+  text-transform: uppercase;
+  color: var(--on-surface-variant);
+  background: var(--surface-container-low);
+  border-bottom: var(--hairline-strong);
+  white-space: nowrap;
+}
+table.data-table th.is-sortable { padding: 0; }
+.th-sort-btn {
+  width: 100%;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  padding: 0.65rem 0.75rem;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  cursor: pointer;
+  text-align: left;
+}
+.th-sort-btn:hover { color: var(--primary); }
+table.data-table th.num-col .th-sort-btn { justify-content: flex-end; text-align: right; }
+table.data-table td {
+  padding: 0.65rem 0.75rem;
+  border-bottom: var(--hairline);
+  vertical-align: middle;
+}
+table.data-table tr:last-child td { border-bottom: none; }
+table.data-table:not(.is-static-rows) tbody tr {
+  cursor: pointer;
+  transition: background-color var(--dur-micro) var(--ease-out);
+}
+table.data-table:not(.is-static-rows) tbody tr:hover { background: var(--surface-container); }
+table.data-table tbody tr.is-selected-row { background: var(--cyan-tint); }
+table.data-table .num-col {
+  text-align: right;
+  font-family: var(--font-label);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.sub-muted { color: var(--on-surface-variant); }
+
+/* Horizontal Train Schematic */
+.train-schematic-scroll {
+  overflow-x: auto;
+  padding: var(--space-md);
+  background: var(--background);
+  border: var(--hairline);
+  border-radius: var(--rounded);
+}
+.train-formation { display: flex; align-items: stretch; gap: var(--space-sm); min-width: max-content; }
+.train-car {
+  background: var(--surface-container-low);
+  border: var(--hairline-strong);
+  border-radius: var(--rounded-lg);
+  padding: var(--space-sm) var(--space-md);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+.train-car-suspended { min-width: 170px; justify-content: space-between; }
+.suspended-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-xs);
+  padding: var(--space-md);
+  background: var(--surface-container);
+  border: var(--hairline);
+  border-radius: var(--rounded);
+  text-align: center;
+}
+.suspended-footer-label { text-align: center; }
+.train-car-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  border-bottom: var(--hairline);
+  padding-bottom: var(--space-xs);
+}
+.car-code { font-family: var(--font-headline); font-weight: 600; font-size: 0.9375rem; }
+.car-plate { font-family: var(--font-label); font-size: var(--label-size); color: var(--primary); }
+.bogies-row { display: flex; align-items: stretch; gap: var(--space-md); }
+.bogie-box {
+  background: var(--surface-container);
+  border: var(--hairline);
+  border-radius: var(--rounded);
+  padding: var(--space-sm);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+.bogie-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-sm);
+  font-family: var(--font-label);
+  font-size: 0.7rem;
+  color: var(--on-surface-variant);
+  text-transform: uppercase;
+}
+.axles-horizontal { display: flex; align-items: center; gap: var(--space-md); padding: var(--space-xs); }
+.axle-column { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.wheel-node {
+  min-width: 84px;
+  min-height: 56px;
+  padding: 5px 7px;
+  border-radius: var(--rounded);
+  border: 1.5px solid var(--outline);
+  background: var(--surface-container-high);
+  color: var(--on-surface);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  transition: transform var(--dur-micro) var(--ease-out), box-shadow var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out);
+}
+.wheel-node:hover { transform: translateY(-1px); }
+.wheel-node.life-warn { border: 1.5px solid var(--wheel-warn-border); box-shadow: var(--wheel-warn-glow); }
+.wheel-node.life-crit { border: 1.5px solid var(--wheel-crit-border); box-shadow: var(--wheel-crit-glow); }
+.wheel-node.is-selected { box-shadow: var(--wheel-selected-ring); border-color: var(--primary); }
+.wheel-node.life-warn.is-selected { box-shadow: var(--wheel-selected-ring), var(--wheel-warn-glow); border-color: var(--wheel-warn-border); }
+.wheel-node.life-crit.is-selected { box-shadow: var(--wheel-selected-ring), var(--wheel-crit-glow); border-color: var(--wheel-crit-border); }
+.wheel-tag { font-family: var(--font-label); font-size: 0.6875rem; color: var(--on-surface-variant); }
+.wheel-dia { font-family: var(--font-label); font-weight: 600; font-size: 0.875rem; color: var(--on-surface); }
+.wheel-sub { font-family: var(--font-label); font-size: 0.6875rem; color: var(--on-surface-variant); }
+.axle-shaft {
+  width: 4px;
+  height: 28px;
+  border-radius: 2px;
+  background: var(--outline);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.axle-shaft.st-warn { background: var(--warning); }
+.axle-shaft.st-crit { background: var(--error); }
+.axle-id-tag {
+  font-family: var(--font-label);
+  font-size: 0.6875rem;
+  color: var(--on-surface-variant);
+  background: var(--surface-container);
+  padding: 1px 4px;
+  border-radius: 4px;
+  border: var(--hairline);
+}
+.schematic-axis-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  font-family: var(--font-label);
+  font-size: var(--label-size);
+  color: var(--on-surface-variant);
+}
+
+/* SVG Well */
+.svg-well {
+  background: var(--background);
+  border: var(--hairline);
+  border-radius: var(--rounded);
+  padding: var(--space-sm);
+  margin-top: var(--space-xs);
+}
+
+/* Tolerance List */
+.tolerance-list { display: grid; gap: var(--space-sm); }
+.tol-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+  background: var(--background);
+  border: var(--hairline);
+  border-radius: var(--rounded);
+}
+
+/* Alert Cards Grid (Tab 3) */
+.alert-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr));
+  gap: var(--space-md);
+}
+.pred-alert-card {
+  background: var(--surface-container-low);
+  border: var(--hairline-strong);
+  border-radius: var(--rounded-lg);
+  padding: var(--space-md);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  cursor: pointer;
+  transition: border-color var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out);
+}
+.pred-alert-card:hover { background: var(--surface-container); border-color: var(--primary); }
+.pred-alert-card.is-crit { border-color: var(--error-border); }
+.pred-alert-card.is-warn { border-color: var(--amber-border); }
+.pred-alert-top { display: flex; justify-content: space-between; align-items: center; gap: var(--space-sm); }
+.pred-alert-unit { font-family: var(--font-headline); font-weight: 600; font-size: 0.9375rem; }
+.pred-alert-meta {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-xs);
+  font-family: var(--font-label);
+  font-size: var(--label-size);
+  color: var(--on-surface-variant);
+}
+.im-sync-label { color: var(--primary); }
+
+/* InforEAM preview */
+.eam-preview-wrap { display: none; flex-direction: column; gap: var(--space-md); }
+.eam-preview-wrap.is-visible { display: flex; }
+
+/* Modal & Toast */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: var(--scrim);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-md);
+  z-index: 1000;
+}
+.modal-backdrop.is-open { display: flex; }
+.modal-dialog {
+  width: 100%;
+  max-width: 580px;
+  max-height: 92vh;
+  overflow-y: auto;
+  background: var(--panel-gradient);
+  border: var(--hairline-strong);
+  border-radius: var(--rounded-lg);
+  padding: var(--space-lg);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+.modal-divider {
+  border: 0;
+  border-top: var(--hairline);
+  margin: var(--space-xs) 0;
+}
+.auth-user-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+  background: var(--background);
+  border: var(--hairline);
+  border-radius: var(--rounded);
+}
+.is-hidden { display: none !important; }
+.modal-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: var(--space-sm);
+}
+.toast-banner {
+  position: fixed;
+  bottom: var(--space-lg);
+  right: var(--space-lg);
+  background: var(--surface-container-high);
+  border: 1px solid var(--primary);
+  color: var(--on-surface);
+  border-radius: var(--rounded);
+  padding: var(--space-sm) var(--space-md);
+  font-size: 0.875rem;
+  font-family: var(--font-body);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(8px);
+  transition: opacity var(--dur-short) var(--ease-out), transform var(--dur-short) var(--ease-out);
+  z-index: 1100;
+  max-width: 420px;
+}
+.toast-banner.is-visible { opacity: 1; transform: translateY(0); }
+
+@media (max-width: 960px) {
+  .two-col-asymmetric { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .app-shell { padding: var(--space-sm); }
+  .control-bar { flex-direction: column; align-items: stretch; }
+  .header-storage-cluster { justify-content: flex-start; margin-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+</style>
+</head>
+<body>
+<div class="app-shell">
+  <header class="top-header">
+    <div class="header-title-block">
+      <h1 class="header-title">SFM WheelTrack Pro</h1>
+      <p class="header-subtitle">Control integral, gemelo digital CAD y predicción del ciclo de rodadura · Serveis Ferroviaris de Mallorca</p>
+    </div>
+    <div class="header-storage-cluster">
+      <div class="storage-pill" id="storage-status-pill" title="Estado de persistencia de datos">
+        <span class="storage-dot" id="storage-dot"></span>
+        <span id="storage-status-text">Offline / Local + JSON</span>
+      </div>
+      <button type="button" class="btn btn-sm" onclick="openSheetsModal()">Google Sheets / Drive</button>
+      <button type="button" class="btn btn-sm" onclick="exportJsonBackup()">Exportar JSON</button>
+      <button type="button" class="btn btn-sm" onclick="triggerImportJson()">Importar JSON</button>
+      <button type="button" class="btn btn-sm btn-warning" id="btn-reset-data" onclick="handleResetFleetData(this)">Restaurar Flota</button>
+      <input type="file" id="json-file-input" accept=".json,application/json" class="hidden-input" onchange="handleImportJsonFile(event)">
+    </div>
+  </header>
+
+  <nav class="control-bar" aria-label="Navegación de módulos y selector de unidad">
+    <div class="nav-tabs" role="tablist">
+      <button type="button" role="tab" aria-selected="true" class="tab-btn is-active" data-tab="flota" onclick="switchTab('flota')">Panel de Flota</button>
+      <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="unidad" onclick="switchTab('unidad')">Gemelo Digital y Esquema</button>
+      <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="calendario" onclick="switchTab('calendario')">Calendario Predictivo</button>
+      <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="analitica" onclick="switchTab('analitica')">Analítica y Gráficas</button>
+      <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="infoream" onclick="switchTab('infoream')">Ingestión InforEAM</button>
+      <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="torno" onclick="switchTab('torno')">Simulador de Torno</button>
+    </div>
+    <div class="unit-selector-wrap">
+      <div class="field-group">
+        <label class="field-label" for="global-unit-select">Unidad activa</label>
+        <select id="global-unit-select" class="select-control" onchange="selectUnit(this.value)"></select>
+      </div>
+    </div>
+  </nav>
+
+  <!-- TAB 1: PANEL DE FLOTA -->
+  <section id="view-flota" class="tab-view is-active" aria-label="Panel Ejecutivo de Flota">
+    <div class="kpi-grid" id="fleet-kpi-grid"></div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <div>
+          <h2 class="section-title">Estado Integral de las 30 Composiciones (182 Bogies · 364 Ejes · 728 Ruedas)</h2>
+          <p class="panel-subtitle">Pulsa las cabeceras para ordenar o cualquier fila para abrir su esquema horizontal, perfil CAD y simulador de torno.</p>
+        </div>
+        <div class="filters-row">
+          <div class="field-group">
+            <label class="field-label" for="fleet-filter-series">Filtrar Serie</label>
+            <select id="fleet-filter-series" class="select-control" onchange="renderFleetTable()">
+              <option value="ALL">Todas las series (30)</option>
+              <option value="8100_3">8100 (3 coches · 5 Uds.)</option>
+              <option value="8100_4">8100 (4 coches · 8 Uds.)</option>
+              <option value="7100">7100 (2 coches · 6 Uds.)</option>
+              <option value="1100">1100 Metro (4 coches · 5 Uds.)</option>
+              <option value="9100">9100 Tren-Tram (3 coches · 6 Uds.)</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="fleet-filter-status">Semáforo</label>
+            <select id="fleet-filter-status" class="select-control" onchange="renderFleetTable()">
+              <option value="ALL">Todos los estados</option>
+              <option value="CRIT">Crítico / Inmovilizar</option>
+              <option value="WARN">Alerta Preventiva</option>
+              <option value="OK">Conforme (OK)</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="fleet-search">Buscar matrícula</label>
+            <input id="fleet-search" type="text" class="input-control is-mono" placeholder="Ej. 8.106 o 8307" oninput="renderFleetTable()">
+          </div>
+        </div>
+      </div>
+
+      <div class="table-scroll">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th class="is-sortable"><button type="button" class="th-sort-btn" data-sort="id" onclick="sortFleetTable('id')">Unidad y Composición <span class="sort-arrow"></span></button></th>
+              <th>Bogies / Ejes</th>
+              <th class="num-col is-sortable"><button type="button" class="th-sort-btn" data-sort="km" onclick="sortFleetTable('km')">Km Acumulados <span class="sort-arrow"></span></button></th>
+              <th class="num-col is-sortable"><button type="button" class="th-sort-btn" data-sort="minDia" onclick="sortFleetTable('minDia')">Ø Mín. Actual <span class="sort-arrow"></span></button></th>
+              <th class="num-col is-sortable"><button type="button" class="th-sort-btn" data-sort="minSd" onclick="sortFleetTable('minSd')">Sd Mín. <span class="sort-arrow"></span></button></th>
+              <th class="num-col is-sortable"><button type="button" class="th-sort-btn" data-sort="minQr" onclick="sortFleetTable('minQr')">qR Mín. <span class="sort-arrow"></span></button></th>
+              <th class="num-col is-sortable"><button type="button" class="th-sort-btn" data-sort="maxDelta" onclick="sortFleetTable('maxDelta')">Máx. ΔØ Eje / Bogie <span class="sort-arrow"></span></button></th>
+              <th class="num-col is-sortable"><button type="button" class="th-sort-btn" data-sort="kmToLathe" onclick="sortFleetTable('kmToLathe')">Próx. Torno Est. <span class="sort-arrow"></span></button></th>
+              <th class="num-col is-sortable"><button type="button" class="th-sort-btn" data-sort="nextDate" onclick="sortFleetTable('nextDate')">Fecha Est. <span class="sort-arrow"></span></button></th>
+              <th class="is-sortable"><button type="button" class="th-sort-btn" data-sort="status" onclick="sortFleetTable('status')">Estado Normativo <span class="sort-arrow"></span></button></th>
+            </tr>
+          </thead>
+          <tbody id="fleet-table-body"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Flat Spots -->
+    <div class="panel">
+      <div class="panel-header">
+        <div>
+          <h2 class="section-title">Protocolo de Planos de Rueda (Flat Spots) — Árbol de Decisión SFM</h2>
+          <p class="panel-subtitle">Evalúa bloqueos de freno o deslizamientos sobre la unidad activa según longitud L (&lt; 30 mm, 30–60 mm, ≥ 60 mm) y registra la incidencia.</p>
+        </div>
+      </div>
+      <div class="two-col-asymmetric">
+        <div class="inspector-grid">
+          <div class="field-group">
+            <label class="field-label" for="flat-wheel-select">Rueda afectada</label>
+            <select id="flat-wheel-select" class="select-control"></select>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="flat-type-select">Tipo de daño</label>
+            <select id="flat-type-select" class="select-control" onchange="evaluateFlatSpotPreview()">
+              <option value="single">Plano aislado (L en mm)</option>
+              <option value="multi">Planos múltiples (Perímetro acumulado mm)</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="flat-length-input">Dimensión L (mm)</label>
+            <input id="flat-length-input" type="number" step="1" min="1" max="1500" value="28" class="input-control is-mono" oninput="evaluateFlatSpotPreview()">
+          </div>
+          <button type="button" class="btn btn-primary" onclick="registerFlatSpotIncident()">Registrar Incidencia</button>
+        </div>
+        <div id="flat-spot-verdict" class="callout callout-info"></div>
+      </div>
+      <div id="flat-incidents-list" class="tolerance-list"></div>
+    </div>
+  </section>
+
+  <!-- TAB 2: GEMELO DIGITAL Y ESQUEMA HORIZONTAL -->
+  <section id="view-unidad" class="tab-view" aria-label="Gemelo Digital y Esquema Horizontal">
+    <div class="kpi-grid" id="unit-kpi-grid"></div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <div>
+          <h2 class="section-title" id="schematic-title">Esquema Horizontal de Rodadura</h2>
+          <p class="panel-subtitle">Formación operativa horizontal · Rueda Derecha [D] arriba · Rueda Izquierda [I] abajo · Ejes verticales por bogie</p>
+        </div>
+        <div class="legend-cluster">
+          <span class="status-chip chip-ok">Contorno Neutro: Vida Ø &gt; 30%</span>
+          <span class="status-chip chip-warn">Contorno Ámbar: Vida Ø ≤ 30%</span>
+          <span class="status-chip chip-crit">Contorno Rojo: Vida Ø ≤ 10%</span>
+        </div>
+      </div>
+      <div class="schematic-axis-legend">
+        <span>[D] LADO DERECHO — FILA SUPERIOR</span>
+        <span>SENTIDO DE MARCHA CABINA M1 / A →</span>
+        <span>[I] LADO IZQUIERDO — FILA INFERIOR</span>
+      </div>
+      <div class="train-schematic-scroll">
+        <div id="horizontal-train-container" class="train-formation"></div>
+      </div>
+    </div>
+
+    <div class="two-col-asymmetric">
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="section-title" id="inspector-wheel-title">Inspector de Rueda</h2>
+            <p class="panel-subtitle" id="inspector-wheel-subtitle">Selecciona cualquier rueda en el esquema horizontal</p>
+          </div>
+          <span id="inspector-wheel-badge" class="status-chip chip-info">--</span>
+        </div>
+
+        <div class="inspector-grid">
+          <div class="field-group">
+            <label class="field-label" for="inp-dia">Diámetro Ø (mm)</label>
+            <input id="inp-dia" type="number" step="0.1" class="input-control is-mono" oninput="previewSelectedWheelEdits()">
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="inp-sd">Espesor Sd (mm)</label>
+            <input id="inp-sd" type="number" step="0.1" class="input-control is-mono" oninput="previewSelectedWheelEdits()">
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="inp-sh">Altura Sh (mm)</label>
+            <input id="inp-sh" type="number" step="0.1" class="input-control is-mono" oninput="previewSelectedWheelEdits()">
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="inp-qr">Cota qR (mm)</label>
+            <input id="inp-qr" type="number" step="0.1" class="input-control is-mono" oninput="previewSelectedWheelEdits()">
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="inp-dci">DCI Eje (mm)</label>
+            <input id="inp-dci" type="number" step="0.1" class="input-control is-mono" oninput="previewSelectedWheelEdits()">
+          </div>
+        </div>
+
+        <div class="inspector-grid">
+          <div class="field-group">
+            <label class="field-label" for="inp-km-new">Odómetro inspección (Km)</label>
+            <input id="inp-km-new" type="number" step="100" class="input-control is-mono">
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="inp-type-new">Tipo intervención</label>
+            <select id="inp-type-new" class="select-control">
+              <option value="CL">Campaña en Línea (CL)</option>
+              <option value="PV">Preventivo Programado (PV)</option>
+              <option value="AT">Entrada a Torno (AT)</option>
+              <option value="DT">Salida de Torno (DT)</option>
+            </select>
+          </div>
+          <button type="button" class="btn btn-primary" onclick="saveWheelMeasurement()">Guardar Cota Rueda</button>
+        </div>
+
+        <div id="wheel-live-validation" class="callout callout-info"></div>
+
+        <div>
+          <div class="panel-header">
+            <span class="data-label">Superposición CAD Reactiva: Perfil Nominal Nuevo vs. Perfil Medido Actual</span>
+            <span class="data-label" id="profile-limits-label">Ancho métrico 1000 mm</span>
+          </div>
+          <div class="svg-well">
+            <svg id="wheel-profile-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 285" width="100%" height="270" role="img" aria-label="Comparativa CAD perfil nominal frente a perfil medido con cotas dinámicas Sh, Sd y qR"></svg>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="section-title">Matriz de Emparejamiento (ΔØ)</h2>
+            <p class="panel-subtitle" id="delta-limits-subtitle">Límites normativos por serie</p>
+          </div>
+        </div>
+        <div id="delta-summary-callout" class="callout callout-ok"></div>
+        <div class="tolerance-list" id="delta-matrix-container"></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <div>
+          <h2 class="section-title">Histórico de Ciclos Registrados en la Unidad</h2>
+          <p class="panel-subtitle">Registro cronológico de campañas en línea (CL), preventivos (PV) y entradas/salidas de torno (AT/DT) para auditoría de desgaste.</p>
+        </div>
+      </div>
+      <div class="table-scroll">
+        <table class="data-table is-static-rows">
+          <thead>
+            <tr>
+              <th>Fecha</th>
+              <th class="num-col">Odómetro (Km)</th>
+              <th>Tipo</th>
+              <th class="num-col">Ø Mín. (mm)</th>
+              <th class="num-col">Ø Medio (mm)</th>
+              <th class="num-col">Sd Mín. (mm)</th>
+              <th class="num-col">qR Mín. (mm)</th>
+              <th>Observación / Origen</th>
+            </tr>
+          </thead>
+          <tbody id="unit-history-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: CALENDARIO PREDICTIVO -->
+  <section id="view-calendario" class="tab-view" aria-label="Calendario Predictivo de Mantenimiento y Torno">
+    <div class="kpi-grid" id="calendar-kpi-grid"></div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <div>
+          <h2 class="section-title">Alertas Próximas y Sincronización con Revisiones Preventivas (IM1 / IM2)</h2>
+          <p class="panel-subtitle">Unidades con horizonte estimado inferior a 15.000 km para coordinar entrada a torno de foso con parada programada IM1/IM2.</p>
+        </div>
+      </div>
+      <div id="calendar-alerts-grid" class="alert-cards-grid"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <div>
+          <h2 class="section-title">Programación Predictiva de Torno — Flota Completa (30 Unidades)</h2>
+          <p class="panel-subtitle">Ordenado por urgencia de mecanizado. Cálculos basados en Tasa Sd / 10k km, Tasa Ø / 10k km y régimen operativo diario por serie.</p>
+        </div>
+        <div class="filters-row">
+          <div class="field-group">
+            <label class="field-label" for="cal-filter-series">Filtrar Serie</label>
+            <select id="cal-filter-series" class="select-control" onchange="renderPredictiveCalendar()">
+              <option value="ALL">Todas las series (30)</option>
+              <option value="8100_3">8100 (3 coches · 320 km/día)</option>
+              <option value="8100_4">8100 (4 coches · 320 km/día)</option>
+              <option value="7100">7100 (2 coches · 320 km/día)</option>
+              <option value="1100">1100 Metro (210 km/día)</option>
+              <option value="9100">9100 Tren-Tram (240 km/día)</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="cal-filter-status">Prioridad</label>
+            <select id="cal-filter-status" class="select-control" onchange="renderPredictiveCalendar()">
+              <option value="ALL">Todos los estados</option>
+              <option value="CRIT">Crítico (≤ 5.000 km / Límite)</option>
+              <option value="WARN">Alerta (≤ 15.000 km)</option>
+              <option value="OK">Normal (&gt; 15.000 km)</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="cal-search">Buscar unidad</label>
+            <input id="cal-search" type="text" class="input-control is-mono" placeholder="Ej. 8.106 o 1103" oninput="renderPredictiveCalendar()">
+          </div>
+        </div>
+      </div>
+
+      <div class="table-scroll">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Unidad y Composición</th>
+              <th class="num-col">Odómetro (Km)</th>
+              <th class="num-col">Ø Mínimo</th>
+              <th class="num-col">Sd Mínimo</th>
+              <th>Parámetro Limitante</th>
+              <th class="num-col">Tasa Desgaste</th>
+              <th class="num-col">Km Restantes a Torno</th>
+              <th class="num-col">Días Restantes</th>
+              <th class="num-col">Fecha Estimada de Torno</th>
+              <th>Estado</th>
+            </tr>
+          </thead>
+          <tbody id="calendar-table-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 4: ANALÍTICA Y GRÁFICAS -->
+  <section id="view-analitica" class="tab-view" aria-label="Módulo Ampliado de Analítica Predictiva">
+    <div class="panel">
+      <div class="panel-header">
+        <div>
+          <h2 class="section-title" id="analytics-title">Motor Predictivo de Desgaste y Proyección a Torno</h2>
+          <p class="panel-subtitle">Cálculo dinámico de Tasa Ø / 10k km, Tasa Sd / 10k km, Tasa ΔØ / 10k km y Tasa qR / 10k km sobre los ciclos registrados de la unidad activa.</p>
+        </div>
+        <div class="filters-row">
+          <div class="field-group">
+            <label class="field-label" for="analytics-km-day">Régimen medio (Km/día)</label>
+            <input id="analytics-km-day" type="number" min="50" max="900" step="10" class="input-control is-mono" oninput="updateUnitKmPerDay(this.value)">
+          </div>
+        </div>
+      </div>
+      <div class="kpi-grid" id="wear-rate-cards"></div>
+    </div>
+
+    <div class="charts-grid">
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h3 class="sub-section-title">Evolución del Diámetro (Ø mm vs Km Acumulados)</h3>
+            <p class="panel-subtitle">Curva histórica de la rueda crítica y promedio de unidad frente a umbrales de precaución y fin de vida.</p>
+          </div>
+        </div>
+        <div class="chart-box"><canvas id="chart-dia-evolution"></canvas></div>
+      </div>
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h3 class="sub-section-title">Evolución de Pestaña (Sd mm) y Cota qR (mm) vs Km</h3>
+            <p class="panel-subtitle">Control simultáneo de adelgazamiento de labio y riesgo de remonte por verticalización de pestaña.</p>
+          </div>
+        </div>
+        <div class="chart-box"><canvas id="chart-sd-qr-evolution"></canvas></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <div>
+          <h3 class="sub-section-title">Dispersión Comparativa de Diámetros por Rueda (Detección de Asimetrías ΔØ)</h3>
+          <p class="panel-subtitle">Comparativa directa entre rueda Derecha [D] y rueda Izquierda [I] eje a eje para detectar ataques oblicuos o descompensación de bogie.</p>
+        </div>
+      </div>
+      <div class="chart-box chart-box-tall"><canvas id="chart-dia-dispersion"></canvas></div>
+    </div>
+  </section>
+
+  <!-- TAB 5: INGESTIÓN INFOREAM -->
+  <section id="view-infoream" class="tab-view" aria-label="Ingestión Tabular desde InforEAM">
+    <div class="panel">
+      <div class="panel-header">
+        <div>
+          <h2 class="section-title">Ingestión Tabular InforEAM (Copiar y Pegar Ctrl + V)</h2>
+          <p class="panel-subtitle">Mapeo inteligente de las 14 columnas de InforEAM (ALPS, ESPS, QR, DMRD, DSCI) con limpieza automática de dobles comas (ej. 29,1,) y validación anti-regresión.</p>
+        </div>
+        <div class="action-row">
+          <button type="button" class="btn" onclick="loadSampleInforEam()">Cargar Muestra Real S.8100 (Plantilla InforEAM)</button>
+          <button type="button" class="btn" onclick="clearInforEamInput()">Limpiar Área</button>
+        </div>
+      </div>
+
+      <div class="inspector-grid">
+        <div class="field-group">
+          <label class="field-label" for="eam-target-unit">Unidad destino</label>
+          <select id="eam-target-unit" class="select-control" onchange="syncEamKmInput()"></select>
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="eam-km-input">Odómetro actual (Km)</label>
+          <input id="eam-km-input" type="number" step="100" class="input-control is-mono">
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="eam-type-input">Tipo intervención</label>
+          <select id="eam-type-input" class="select-control">
+            <option value="PV">Preventivo Programado (PV)</option>
+            <option value="CL">Campaña en Línea (CL)</option>
+            <option value="AT">Antes de Torno (AT)</option>
+            <option value="DT">Después de Torno (DT)</option>
+          </select>
+        </div>
+        <button type="button" class="btn btn-primary" onclick="parseInforEamText()">Analizar y Validar Bloque</button>
+      </div>
+
+      <div class="field-group">
+        <label class="field-label" for="eam-paste-area">Pegar aquí filas exportadas de InforEAM (14 columnas separadas por tabulador o barra vertical)</label>
+        <textarea id="eam-paste-area" class="textarea-control" placeholder="Pega aquí las celdas de InforEAM (Equipo | Descripción | Ficha inspección | Punto | ... | Aspecto [ALPS/ESPS/QR/DMRD/DSCI] | ... | Valor medido | UDM | Mínimo | Máximo | Fecha)..."></textarea>
+      </div>
+
+      <div id="eam-parse-summary" class="callout callout-info is-hidden"></div>
+
+      <div id="eam-preview-block" class="eam-preview-wrap">
+        <div class="panel-header">
+          <h3 class="sub-section-title">Vista Previa de Ruedas Mapeadas</h3>
+          <button type="button" class="btn btn-primary" id="btn-commit-eam" onclick="commitInforEamToUnit()">Volcar Mediciones al Gemelo Digital</button>
+        </div>
+        <div class="table-scroll">
+          <table class="data-table is-static-rows">
+            <thead>
+              <tr>
+                <th>Coche</th>
+                <th>Eje</th>
+                <th>Rueda</th>
+                <th class="num-col">Ø (mm)</th>
+                <th class="num-col">Sd (mm)</th>
+                <th class="num-col">Sh (mm)</th>
+                <th class="num-col">qR (mm)</th>
+                <th class="num-col">DCI (mm)</th>
+                <th>Validación e Integridad</th>
+              </tr>
+            </thead>
+            <tbody id="eam-preview-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 6: SIMULADOR DE TORNO -->
+  <section id="view-torno" class="tab-view" aria-label="Simulador de Torno de Foso y Perfiles Económicos">
+    <div class="panel">
+      <div class="panel-header">
+        <div>
+          <h2 class="section-title" id="lathe-title">Simulador de Desbaste en Torno de Foso y Consigna de Mecanizado</h2>
+          <p class="panel-subtitle">Determinación de rueda gobernante, emparejamiento automático ΔØ eje/bogie/coche y perfiles económicos (Sd 28,5–30,0 mm) para ruedas desgastadas.</p>
+        </div>
+      </div>
+
+      <div class="inspector-grid">
+        <div class="field-group">
+          <label class="field-label" for="lathe-strategy">Estrategia de Perfil</label>
+          <select id="lathe-strategy" class="select-control" onchange="renderLatheSimulator()">
+            <option value="AUTO">Automática (Económico si Ø &lt; umbral precaución)</option>
+            <option value="ECONOMIC">Forzar Perfil Económico (Sd 28,5–30,0 mm)</option>
+            <option value="NOMINAL">Forzar Perfil Nominal (Sd 32,5 mm / 29,91 mm)</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="lathe-sd-target">Sd objetivo manual (mm)</label>
+          <input id="lathe-sd-target" type="number" step="0.1" min="24.0" max="33.0" class="input-control is-mono" oninput="renderLatheSimulator()">
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="lathe-k-factor">Factor de cuchilla k (mm Ø / mm Sd)</label>
+          <input id="lathe-k-factor" type="number" step="0.05" min="4.0" max="4.7" value="4.30" class="input-control is-mono" oninput="renderLatheSimulator()">
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="lathe-scope">Ámbito de torneado</label>
+          <select id="lathe-scope" class="select-control" onchange="renderLatheSimulator()">
+            <option value="UNIT">Composición completa (Todas las ruedas)</option>
+            <option value="BOGIE">Solo bogie crítico</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="kpi-grid" id="lathe-kpi-grid"></div>
+      <div id="lathe-recommendation-box" class="callout callout-info"></div>
+
+      <div class="callout callout-warn" id="tcms-mandatory-alert">
+        <p class="callout-title">AVISO CRÍTICO POST-TORNO — RECALIBRACIÓN OBLIGATORIA DE ODOMETRÍA (TCMS / WSP / ATP)</p>
+        <p class="callout-body">
+          Al registrar la salida de torno (DT), es obligatorio introducir el nuevo diámetro medio de los ejes sensores en la unidad de control de tracción, freno y odometría embarcada (TCMS / WSP / ATP). Omitir este paso falsea la lectura de velocidad, provoca disparos espurios del antipatinaje y corrompe el kilometraje acumulado en InforEAM.
+        </p>
+        <div class="action-row">
+          <label class="checkbox-label">
+            <input type="checkbox" id="tcms-confirm-checkbox" onchange="toggleLatheCommitBtn()">
+            Confirmo actualización de diámetros en TCMS / Odómetro embarcado tras mecanizado
+          </label>
+          <button type="button" class="btn btn-primary" id="btn-apply-lathe-dt" disabled onclick="applyLatheSimulationAsDT()">
+            Aplicar Consigna como Salida de Torno (DT)
+          </button>
+        </div>
+      </div>
+
+      <div class="table-scroll">
+        <table class="data-table is-static-rows">
+          <thead>
+            <tr>
+              <th>Coche · Bogie</th>
+              <th>Eje / Rueda</th>
+              <th class="num-col">Ø Entrada</th>
+              <th class="num-col">Sd Entrada</th>
+              <th class="num-col">Sd Objetivo</th>
+              <th class="num-col">Desbaste ΔØ</th>
+              <th class="num-col">Ø Post-Torno</th>
+              <th class="num-col">Margen a Ø Mín</th>
+              <th>Dictamen Consigna</th>
+            </tr>
+          </thead>
+          <tbody id="lathe-table-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- Google Sheets / Apps Script Sync Modal -->
+<div id="sheets-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="sheets-modal-title">
+  <div class="modal-dialog">
+    <div class="panel-header">
+      <h2 class="section-title" id="sheets-modal-title">Sincronización Google Sheets (Drive)</h2>
+      <button type="button" class="btn btn-sm" onclick="closeSheetsModal()">Cerrar</button>
+    </div>
+    <div id="sheets-modal-status" class="callout callout-info">
+      <p class="callout-title" id="sheets-status-headline">Modo Offline / Persistencia Local Activa</p>
+      <p class="callout-body" id="sheets-status-desc">
+        Todos los cambios se guardan automáticamente en este navegador (localStorage). Conecta la URL de tu Google Apps Script y tu token secreto para sincronizar cada unidad directamente con tu hoja de cálculo en Google Drive.
+      </p>
+    </div>
+
+    <form id="sheets-config-form" onsubmit="saveSheetsConfig(event)">
+      <div class="field-group">
+        <label class="field-label" for="gs-webapp-url">URL Web App de Google Apps Script</label>
+        <input id="gs-webapp-url" type="url" class="input-control is-mono" placeholder="https://script.google.com/macros/s/.../exec" required>
+      </div>
+      <div class="field-group" style="margin-top: 0.75rem;">
+        <label class="field-label" for="gs-secret-token">Token Secreto de Acceso (solo guardado en este navegador)</label>
+        <input id="gs-secret-token" type="password" autocomplete="off" class="input-control is-mono" placeholder="Tu clave secreta definida en Code.gs" required>
+      </div>
+      <label class="checkbox-label" style="margin-top: 0.5rem;">
+        <input type="checkbox" id="gs-auto-sync" checked>
+        Sincronizar automáticamente con Google Sheets al guardar cambios
+      </label>
+      <div class="action-row-between" style="margin-top: 0.5rem;">
+        <button type="button" class="btn btn-danger btn-sm" onclick="clearSheetsConfig()">Volver a Solo Local</button>
+        <button type="submit" class="btn btn-primary btn-sm" id="btn-gs-save">Guardar y Probar Conexión</button>
+      </div>
+    </form>
+
+    <hr class="modal-divider">
+
+    <div id="gs-sync-section">
+      <h3 class="sub-section-title">Acciones de Sincronización con Drive</h3>
+      <p class="panel-subtitle" id="gs-sync-hint">Guarda la URL y el token secreto para habilitar la sincronización manual y automática con las pestañas _DB_Unidades y Resumen_Flota.</p>
+
+      <div id="gs-connected-panel" class="is-hidden" style="margin-top: 0.75rem;">
+        <div class="auth-user-bar">
+          <div>
+            <span class="data-label">Estado de Hoja en Drive</span>
+            <div class="mono-val" id="gs-last-sync">Sin sincronizar aún</div>
+          </div>
+          <span class="status-chip chip-ok" id="gs-sync-chip">Conectado</span>
+        </div>
+        <div class="action-row-between" style="margin-top: 0.75rem;">
+          <button type="button" class="btn btn-sm" id="btn-gs-pull" onclick="pullUnitsFromSheets(false)">Descargar desde Sheets</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-gs-push-all" onclick="pushAllUnitsToSheets()">Subir Flota Local a Sheets (30 Uds.)</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toast-banner" class="toast-banner" role="status" aria-live="polite"></div>
+<script>
+const STORAGE_KEY_FLEET = 'sfm_wheeltrack_fleet_v1';
+const STORAGE_KEY_SHEETS_CONFIG = 'sfm_wheeltrack_sheets_cfg_v1';
+
+// Opcional: puedes indicar solo la URL del Apps Script si quieres evitar copiarla,
+// pero NUNCA escribas el token secreto aquí si el repositorio de GitHub es público.
+const DEFAULT_SHEETS_URL = '';
+
+function getTodayDate() {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+}
+function formatLocalDateIso(dateObj) {
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+  const d = String(dateObj.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+function getTodayIso() {
+  return formatLocalDateIso(getTodayDate());
+}
+function escapeHtml(val) {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+const SERIES_RULES = {
+  '8100_3': {
+    label: `S.8100 (3c)`,
+    fullName: `Serie 8100 · Composición 3 coches`,
+    diaNom: 860, diaMin: 800, diaWarn: 818, diaAlert: 806,
+    sdNom: 32.5, sdMin: 22.0, sdWarn: 25.0,
+    shNom: 28.0, shMax: 31.5, shWarn: 30.5, shMin: 27.5,
+    qrMin: 6.5, qrWarn: 7.5, qrNom: 10.5,
+    dciMin: 928.0, dciMax: 932.0, dciNom: 930.0,
+    maxDeltaAxle: 2.0, maxDeltaBogie: 5.0, maxDeltaCar: 8.4, maxDeltaUnit: 10.0,
+    econTriggerDia: 821, econSdMin: 28.5, econSdMax: 30.0,
+    defaultKmDay: 320, im1Interval: 10000, im2Interval: 50000
+  },
+  '8100_4': {
+    label: `S.8100 (4c)`,
+    fullName: `Serie 8100 · Composición 4 coches`,
+    diaNom: 860, diaMin: 800, diaWarn: 818, diaAlert: 806,
+    sdNom: 32.5, sdMin: 22.0, sdWarn: 25.0,
+    shNom: 28.0, shMax: 31.5, shWarn: 30.5, shMin: 27.5,
+    qrMin: 6.5, qrWarn: 7.5, qrNom: 10.5,
+    dciMin: 928.0, dciMax: 932.0, dciNom: 930.0,
+    maxDeltaAxle: 2.0, maxDeltaBogie: 5.0, maxDeltaCar: 8.4, maxDeltaUnit: 10.0,
+    econTriggerDia: 821, econSdMin: 28.5, econSdMax: 30.0,
+    defaultKmDay: 320, im1Interval: 15000, im2Interval: 60000
+  },
+  '7100': {
+    label: `S.7100`,
+    fullName: `Serie 7100 · Composición 2 coches`,
+    diaNom: 860, diaMin: 800, diaWarn: 818, diaAlert: 806,
+    sdNom: 32.5, sdMin: 24.0, sdWarn: 25.5,
+    shNom: 28.0, shMax: 31.5, shWarn: 30.5, shMin: 27.5,
+    qrMin: 6.5, qrWarn: 7.5, qrNom: 10.5,
+    dciMin: 928.0, dciMax: 932.0, dciNom: 930.0,
+    maxDeltaAxle: 2.0, maxDeltaBogie: 5.0, maxDeltaCar: 8.4, maxDeltaUnit: 10.0,
+    econTriggerDia: 821, econSdMin: 28.5, econSdMax: 30.0,
+    defaultKmDay: 320, im1Interval: 7500, im2Interval: 30000
+  },
+  '1100': {
+    label: `S.1100 Metro`,
+    fullName: `Serie 1100 · Metro de Palma (4 coches)`,
+    diaNom: 850, diaMin: 790, diaWarn: 808, diaAlert: 798,
+    sdNom: 32.5, sdMin: 22.0, sdWarn: 25.0,
+    shNom: 28.0, shMax: 36.0, shWarn: 34.5, shMin: 27.5,
+    qrMin: 6.5, qrWarn: 7.5, qrNom: 10.5,
+    dciMin: 928.0, dciMax: 932.0, dciNom: 930.0,
+    maxDeltaAxle: 1.5, maxDeltaBogie: 3.0, maxDeltaCar: 8.4, maxDeltaUnit: 10.0,
+    econTriggerDia: 810, econSdMin: 28.5, econSdMax: 30.0,
+    defaultKmDay: 210, im1Interval: 20000, im2Interval: 40000
+  },
+  '9100': {
+    label: `S.9100 Tram`,
+    fullName: `Serie 9100 · Tren-Tram (A-B-C, B suspendido)`,
+    diaNom: 720, diaMin: 660, diaWarn: 678, diaAlert: 666,
+    sdNom: 29.91, sdMin: 25.0, sdWarn: 26.5,
+    shNom: 28.5, shMax: 36.0, shWarn: 34.5, shMin: 28.0,
+    qrMin: 6.5, qrWarn: 7.5, qrNom: 10.2,
+    dciMin: 928.0, dciMax: 932.0, dciNom: 930.0,
+    maxDeltaAxle: 1.5, maxDeltaBogie: 5.0, maxDeltaCar: 8.4, maxDeltaUnit: 10.0,
+    econTriggerDia: 675, econSdMin: 27.5, econSdMax: 28.5,
+    defaultKmDay: 240, im1Interval: 5400, im2Interval: 21600
+  }
+};
+
+const FLEET_BLUEPRINT = [
+  { id: `8.101`, comp: `8101-8301-8102`, series: `8100_3`, cars: [`M1 (8101)`, `N1 (8301)`, `M2 (8102)`], plates: [`8101`, `8301`, `8102`], preset: `healthy` },
+  { id: `8.102`, comp: `8103-8302-8104`, series: `8100_3`, cars: [`M1 (8103)`, `N1 (8302)`, `M2 (8104)`], plates: [`8103`, `8302`, `8104`], preset: `healthy` },
+  { id: `8.103`, comp: `8105-8303-8106`, series: `8100_3`, cars: [`M1 (8105)`, `N1 (8303)`, `M2 (8106)`], plates: [`8105`, `8303`, `8106`], preset: `warn_sd` },
+  { id: `8.104`, comp: `8107-8304-8108`, series: `8100_3`, cars: [`M1 (8107)`, `N1 (8304)`, `M2 (8108)`], plates: [`8107`, `8304`, `8108`], preset: `healthy` },
+  { id: `8.105`, comp: `8109-8305-8110`, series: `8100_3`, cars: [`M1 (8109)`, `N1 (8305)`, `M2 (8110)`], plates: [`8109`, `8305`, `8110`], preset: `midlife` },
+
+  { id: `8.106`, comp: `8111-8307-8308-8112`, series: `8100_4`, cars: [`M1 (8111)`, `N1 (8307)`, `N2 (8308)`, `M2 (8112)`], plates: [`8111`, `8307`, `8308`, `8112`], preset: `crit_life` },
+  { id: `8.107`, comp: `8113-8309-8310-8114`, series: `8100_4`, cars: [`M1 (8113)`, `N1 (8309)`, `N2 (8310)`, `M2 (8114)`], plates: [`8113`, `8309`, `8310`, `8114`], preset: `healthy` },
+  { id: `8.108`, comp: `8115-8311-8312-8116`, series: `8100_4`, cars: [`M1 (8115)`, `N1 (8311)`, `N2 (8312)`, `M2 (8116)`], plates: [`8115`, `8311`, `8312`, `8116`], preset: `warn_delta` },
+  { id: `8.109`, comp: `8117-8313-8314-8118`, series: `8100_4`, cars: [`M1 (8117)`, `N1 (8313)`, `N2 (8314)`, `M2 (8118)`], plates: [`8117`, `8313`, `8314`, `8118`], preset: `healthy` },
+  { id: `8.110`, comp: `8119-8315-8316-8120`, series: `8100_4`, cars: [`M1 (8119)`, `N1 (8315)`, `N2 (8316)`, `M2 (8120)`], plates: [`8119`, `8315`, `8316`, `8120`], preset: `midlife` },
+  { id: `8.111`, comp: `8121-8317-8318-8122`, series: `8100_4`, cars: [`M1 (8121)`, `N1 (8317)`, `N2 (8318)`, `M2 (8122)`], plates: [`8121`, `8317`, `8318`, `8122`], preset: `healthy` },
+  { id: `8.112`, comp: `8123-8319-8320-8124`, series: `8100_4`, cars: [`M1 (8123)`, `N1 (8319)`, `N2 (8320)`, `M2 (8124)`], plates: [`8123`, `8319`, `8320`, `8124`], preset: `warn_qr` },
+  { id: `8.113`, comp: `8125-8321-8322-8126`, series: `8100_4`, cars: [`M1 (8125)`, `N1 (8321)`, `N2 (8322)`, `M2 (8126)`], plates: [`8125`, `8321`, `8322`, `8126`], preset: `healthy` },
+
+  { id: `7.101`, comp: `7101-7102`, series: `7100`, cars: [`M1 (7101)`, `M2 (7102)`], plates: [`7101`, `7102`], preset: `midlife` },
+  { id: `7.102`, comp: `7103-7104`, series: `7100`, cars: [`M1 (7103)`, `M2 (7104)`], plates: [`7103`, `7104`], preset: `healthy` },
+  { id: `7.103`, comp: `7105-7106`, series: `7100`, cars: [`M1 (7105)`, `M2 (7106)`], plates: [`7105`, `7106`], preset: `warn_sd` },
+  { id: `7.104`, comp: `7107-7108`, series: `7100`, cars: [`M1 (7107)`, `M2 (7108)`], plates: [`7107`, `7108`], preset: `healthy` },
+  { id: `7.105`, comp: `7109-7110`, series: `7100`, cars: [`M1 (7109)`, `M2 (7110)`], plates: [`7109`, `7110`], preset: `midlife` },
+  { id: `7.106`, comp: `7111-7112`, series: `7100`, cars: [`M1 (7111)`, `M2 (7112)`], plates: [`7111`, `7112`], preset: `healthy` },
+
+  { id: `1.101`, comp: `1101-1201-1202-1102`, series: `1100`, cars: [`M1 (1101)`, `R1 (1201)`, `R2 (1202)`, `M2 (1102)`], plates: [`1101`, `1201`, `1202`, `1102`], preset: `healthy` },
+  { id: `1.102`, comp: `1103-1203-1204-1104`, series: `1100`, cars: [`M1 (1103)`, `R1 (1203)`, `R2 (1204)`, `M2 (1104)`], plates: [`1103`, `1203`, `1204`, `1104`], preset: `midlife` },
+  { id: `1.103`, comp: `1105-1205-1206-1106`, series: `1100`, cars: [`M1 (1105)`, `R1 (1205)`, `R2 (1206)`, `M2 (1106)`], plates: [`1105`, `1205`, `1206`, `1106`], preset: `warn_delta` },
+  { id: `1.104`, comp: `1107-1207-1208-1108`, series: `1100`, cars: [`M1 (1107)`, `R1 (1207)`, `R2 (1208)`, `M2 (1108)`], plates: [`1107`, `1207`, `1208`, `1108`], preset: `healthy` },
+  { id: `1.105`, comp: `1109-1209-1210-1110`, series: `1100`, cars: [`M1 (1109)`, `R1 (1209)`, `R2 (1210)`, `M2 (1110)`], plates: [`1109`, `1209`, `1210`, `1110`], preset: `crit_sd` },
+
+  { id: `9.101`, comp: `9101-9201-9102`, series: `9100`, cars: [`Coche A (9101)`, `Coche B (9201)`, `Coche C (9102)`], plates: [`9101`, `9201`, `9102`], suspendedCarIndex: 1, preset: `healthy` },
+  { id: `9.102`, comp: `9103-9202-9104`, series: `9100`, cars: [`Coche A (9103)`, `Coche B (9202)`, `Coche C (9104)`], plates: [`9103`, `9202`, `9104`], suspendedCarIndex: 1, preset: `midlife` },
+  { id: `9.103`, comp: `9105-9203-9106`, series: `9100`, cars: [`Coche A (9105)`, `Coche B (9203)`, `Coche C (9106)`], plates: [`9105`, `9203`, `9106`], suspendedCarIndex: 1, preset: `warn_sd` },
+  { id: `9.104`, comp: `9107-9204-9108`, series: `9100`, cars: [`Coche A (9107)`, `Coche B (9204)`, `Coche C (9108)`], plates: [`9107`, `9204`, `9108`], suspendedCarIndex: 1, preset: `healthy` },
+  { id: `9.105`, comp: `9109-9205-9110`, series: `9100`, cars: [`Coche A (9109)`, `Coche B (9205)`, `Coche C (9110)`], plates: [`9109`, `9205`, `9110`], suspendedCarIndex: 1, preset: `crit_life` },
+  { id: `9.106`, comp: `9111-9206-9112`, series: `9100`, cars: [`Coche A (9111)`, `Coche B (9206)`, `Coche C (9112)`], plates: [`9111`, `9206`, `9112`], suspendedCarIndex: 1, preset: `healthy` }
+];
+
+let appState = {
+  activeTab: `flota`,
+  activeUnitId: `8.106`,
+  selectedWheelKey: null,
+  fleetSort: { key: `status`, dir: `asc` },
+  units: []
+};
+
+let sheetsConfig = null;
+const sheetsRuntime = {
+  connected: false,
+  syncing: false,
+  lastRemoteCount: 0,
+  lastSyncAt: null,
+  syncError: null
+};
+
+let parsedEamCache = null;
+let chartInstances = { dia: null, sdQr: null, disp: null };
+let toastTimer = null;
+
+function round1(v) { return Math.round(Number(v) * 10) / 10; }
+function round2(v) { return Math.round(Number(v) * 100) / 100; }
+function formatNum(v, dec = 1) {
+  if (!Number.isFinite(v)) return `--`;
+  return v.toFixed(dec).replace('.', ',');
+}
+function getCssToken(name) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+function seededRand(seed) {
+  const x = Math.sin(seed * 9301 + 49297) * 233280;
+  return x - Math.floor(x);
+}
+
+function buildInitialFleetUnits() {
+  return FLEET_BLUEPRINT.map((bp, idx) => {
+    const r = SERIES_RULES[bp.series];
+    const seedBase = idx + 11;
+    let baseDia = r.diaNom - 10 - seededRand(seedBase) * 14;
+    let baseSd = r.sdNom - 1.5 - seededRand(seedBase + 3) * 1.6;
+    let baseSh = r.shNom + 1.1 + seededRand(seedBase + 5) * 1.2;
+    let baseQr = r.qrNom - 0.6 - seededRand(seedBase + 7) * 0.9;
+    let kmNow = 148000 + Math.round(seededRand(seedBase + 9) * 165000 / 100) * 100;
+
+    if (bp.preset === `midlife`) {
+      baseDia = r.diaNom - 28 - seededRand(seedBase) * 6;
+      baseSd = r.sdWarn + 1.4 + seededRand(seedBase + 2) * 1.0;
+      baseSh = r.shNom + 1.8;
+      baseQr = 8.6;
+    } else if (bp.preset === `warn_sd`) {
+      baseDia = r.diaNom - 38;
+      baseSd = r.sdWarn + 0.6;
+      baseSh = r.shWarn - 0.3;
+      baseQr = 8.0;
+    } else if (bp.preset === `warn_qr`) {
+      baseDia = r.diaNom - 24;
+      baseSd = r.sdWarn + 1.2;
+      baseSh = r.shWarn - 0.6;
+      baseQr = r.qrMin + 0.6;
+    } else if (bp.preset === `warn_delta`) {
+      baseDia = r.diaNom - 18;
+      baseSd = r.sdWarn + 2.2;
+      baseSh = r.shNom + 1.6;
+      baseQr = 8.9;
+    } else if (bp.preset === `crit_life`) {
+      baseDia = r.diaMin + 5.2;
+      baseSd = r.sdWarn + 0.4;
+      baseSh = r.shMax - 0.8;
+      baseQr = r.qrMin + 0.6;
+      kmNow += 85000;
+    } else if (bp.preset === `crit_sd`) {
+      baseDia = r.diaMin + 18;
+      baseSd = r.sdMin - 0.3;
+      baseSh = r.shMax - 0.5;
+      baseQr = r.qrMin + 0.4;
+    }
+
+    const cars = [];
+    let globalAxle = 1;
+    bp.cars.forEach((carLabel, cIdx) => {
+      if (bp.suspendedCarIndex === cIdx) {
+        cars.push({ code: carLabel, plate: bp.plates[cIdx], suspended: true, bogies: [] });
+        return;
+      }
+      const bogies = [];
+      for (let b = 1; b <= 2; b++) {
+        const axles = [];
+        for (let a = 1; a <= 2; a++) {
+          const wSeed = seedBase * 100 + cIdx * 20 + b * 5 + a;
+          let dR = round1(baseDia + (seededRand(wSeed) - 0.5) * 0.7);
+          let dL = round1(baseDia + (seededRand(wSeed + 1) - 0.5) * 0.7);
+          let sdR = round1(baseSd + (seededRand(wSeed + 2) - 0.5) * 0.4);
+          let sdL = round1(baseSd + (seededRand(wSeed + 3) - 0.5) * 0.4);
+          let shR = round1(baseSh + (seededRand(wSeed + 4) - 0.5) * 0.5);
+          let shL = round1(baseSh + (seededRand(wSeed + 5) - 0.5) * 0.5);
+          let qrR = round1(baseQr + (seededRand(wSeed + 6) - 0.5) * 0.4);
+          let qrL = round1(baseQr + (seededRand(wSeed + 7) - 0.5) * 0.4);
+
+          if (bp.preset === `warn_delta` && cIdx === 0 && b === 1 && a === 1) {
+            dR = round1(dL - (r.maxDeltaAxle + 0.4));
+          }
+          if (bp.preset === `crit_life` && cIdx === 1 && b === 1 && a === 1) {
+            dR = round1(r.diaMin + 4.2);
+            dL = round1(r.diaMin + 4.8);
+          }
+          if (bp.preset === `crit_sd` && cIdx === 0 && b === 2 && a === 1) {
+            sdR = round1(r.sdMin - 0.3);
+            shR = round1(r.shMax - 0.4);
+          }
+
+          axles.push({
+            axleNum: globalAxle,
+            dci: round1(r.dciNom + (seededRand(wSeed + 8) - 0.5) * 1.4),
+            R: { key: `C${cIdx}_B${b}_A${globalAxle}_R`, side: `D`, dia: dR, sd: sdR, sh: shR, qr: qrR },
+            L: { key: `C${cIdx}_B${b}_A${globalAxle}_L`, side: `I`, dia: dL, sd: sdL, sh: shL, qr: qrL }
+          });
+          globalAxle++;
+        }
+        bogies.push({ bogieNum: b, label: `Bogie ${b}`, axles });
+      }
+      cars.push({ code: carLabel, plate: bp.plates[cIdx], suspended: false, bogies });
+    });
+
+    const curStats = computeRawWheelStats(cars);
+    const spanKm = 42000;
+    const c1Dia = Math.min(r.diaNom, round1(curStats.minDia + 9.2));
+    const c2Dia = Math.min(r.diaNom, round1(curStats.minDia + 5.8));
+    const c3Dia = Math.min(r.diaNom, round1(curStats.minDia + 2.6));
+    const c1Sd = Math.min(r.sdNom, round1(curStats.minSd + 2.7));
+    const c2Sd = Math.min(r.sdNom, round1(curStats.minSd + 1.6));
+    const c3Sd = Math.min(r.sdNom, round1(curStats.minSd + 0.7));
+    const c1Qr = Math.min(r.qrNom, round1(curStats.minQr + 1.4));
+    const c2Qr = Math.min(r.qrNom, round1(curStats.minQr + 0.9));
+    const c3Qr = Math.min(r.qrNom, round1(curStats.minQr + 0.4));
+
+    const cycles = [
+      { date: `2026-02-12`, km: kmNow - spanKm, type: `DT`, minDia: c1Dia, avgDia: round1(c1Dia + 0.8), minSd: c1Sd, minQr: c1Qr, note: `Salida de torno programada / Ref. perfil` },
+      { date: `2026-05-18`, km: kmNow - Math.round(spanKm * 0.62), type: `CL`, minDia: c2Dia, avgDia: round1(c2Dia + 0.7), minSd: c2Sd, minQr: c2Qr, note: `Campaña en línea SFM` },
+      { date: `2026-08-24`, km: kmNow - Math.round(spanKm * 0.28), type: `PV`, minDia: c3Dia, avgDia: round1(c3Dia + 0.6), minSd: c3Sd, minQr: c3Qr, note: `Preventivo IM1 InforEAM` },
+      { date: `2026-11-24`, km: kmNow, type: `PV`, minDia: curStats.minDia, avgDia: curStats.avgDia, minSd: curStats.minSd, minQr: curStats.minQr, note: `Última lectura validada` }
+    ];
+
+    return {
+      id: bp.id,
+      comp: bp.comp,
+      series: bp.series,
+      km: kmNow,
+      kmPerDay: r.defaultKmDay,
+      cars,
+      cycles,
+      flatIncidents: []
+    };
+  });
+}
+
+function computeRawWheelStats(cars) {
+  let minDia = Infinity, sumDia = 0, count = 0, minSd = Infinity, minQr = Infinity, maxSh = -Infinity;
+  cars.forEach(c => {
+    if (c.suspended) return;
+    c.bogies.forEach(b => {
+      b.axles.forEach(a => {
+        [a.R, a.L].forEach(w => {
+          if (w.dia < minDia) minDia = w.dia;
+          if (w.sd < minSd) minSd = w.sd;
+          if (w.qr < minQr) minQr = w.qr;
+          if (w.sh > maxSh) maxSh = w.sh;
+          sumDia += w.dia;
+          count++;
+        });
+      });
+    });
+  });
+  return {
+    minDia: round1(minDia),
+    avgDia: round1(sumDia / Math.max(1, count)),
+    minSd: round1(minSd),
+    minQr: round1(minQr),
+    maxSh: round1(maxSh),
+    wheelCount: count
+  };
+}
+
+function getAllUnitWheels(unit) {
+  const list = [];
+  if (!unit) return list;
+  unit.cars.forEach((car, cIdx) => {
+    if (car.suspended) return;
+    car.bogies.forEach(bogie => {
+      bogie.axles.forEach(axle => {
+        list.push({ car, cIdx, bogie, axle, wheel: axle.R });
+        list.push({ car, cIdx, bogie, axle, wheel: axle.L });
+      });
+    });
+  });
+  return list;
+}
+
+function getWheelLifePct(wheel, rule) {
+  const span = rule.diaNom - rule.diaMin;
+  if (span <= 0) return 100;
+  return Math.max(0, Math.min(100, ((wheel.dia - rule.diaMin) / span) * 100));
+}
+
+function evaluateWheelStatus(wheel, dci, rule) {
+  const critReasons = [];
+  const warnReasons = [];
+  const lifePct = getWheelLifePct(wheel, rule);
+
+  if (wheel.dia <= rule.diaMin) critReasons.push(`Ø ≤ ${rule.diaMin} mm`);
+  else if (lifePct <= 10 || wheel.dia <= rule.diaWarn) warnReasons.push(`Ø en precaución (${formatNum(lifePct, 0)}% vida)`);
+
+  if (wheel.sd < rule.sdMin) critReasons.push(`Sd < ${rule.sdMin} mm`);
+  else if (wheel.sd <= rule.sdWarn) warnReasons.push(`Sd cerca límite`);
+
+  if (wheel.sh >= rule.shMax) critReasons.push(`Sh ≥ ${rule.shMax} mm`);
+  else if (wheel.sh >= rule.shWarn) warnReasons.push(`Sh alto`);
+
+  if (wheel.qr <= rule.qrMin) critReasons.push(`qR ≤ ${rule.qrMin} mm`);
+  else if (wheel.qr <= rule.qrWarn) warnReasons.push(`qR acantilado`);
+
+  if (Number.isFinite(dci) && (dci < rule.dciMin || dci > rule.dciMax)) {
+    warnReasons.push(`DCI fuera de ${rule.dciMin}–${rule.dciMax}`);
+  }
+
+  const level = critReasons.length ? `CRIT` : warnReasons.length ? `WARN` : `OK`;
+  return { level, critReasons, warnReasons, lifePct };
+}
+
+function evaluateUnitDeltas(unit) {
+  const r = SERIES_RULES[unit.series];
+  const rows = [];
+  let maxAxle = 0, maxBogie = 0, maxCar = 0;
+  let allDias = [];
+
+  unit.cars.forEach(car => {
+    if (car.suspended) return;
+    let carDias = [];
+    car.bogies.forEach(b => {
+      let bogieDias = [];
+      b.axles.forEach(a => {
+        const dAxle = round1(Math.abs(a.R.dia - a.L.dia));
+        if (dAxle > maxAxle) maxAxle = dAxle;
+        bogieDias.push(a.R.dia, a.L.dia);
+        carDias.push(a.R.dia, a.L.dia);
+        allDias.push(a.R.dia, a.L.dia);
+        const st = dAxle > r.maxDeltaAxle ? `CRIT` : dAxle > r.maxDeltaAxle * 0.8 ? `WARN` : `OK`;
+        rows.push({ scope: `Eje ${a.axleNum}`, detail: `${car.plate} · ${b.label}`, val: dAxle, limit: r.maxDeltaAxle, status: st });
+      });
+      const dBogie = round1(Math.max(...bogieDias) - Math.min(...bogieDias));
+      if (dBogie > maxBogie) maxBogie = dBogie;
+      const stB = dBogie > r.maxDeltaBogie ? `CRIT` : dBogie > r.maxDeltaBogie * 0.85 ? `WARN` : `OK`;
+      rows.push({ scope: `Bogie ${car.plate}-${b.bogieNum}`, detail: `Emparejamiento bogie`, val: dBogie, limit: r.maxDeltaBogie, status: stB });
+    });
+    const dCar = round1(Math.max(...carDias) - Math.min(...carDias));
+    if (dCar > maxCar) maxCar = dCar;
+    const stC = dCar > r.maxDeltaCar ? `CRIT` : dCar > r.maxDeltaCar * 0.85 ? `WARN` : `OK`;
+    rows.push({ scope: `Coche ${car.plate}`, detail: `Mismo coche`, val: dCar, limit: r.maxDeltaCar, status: stC });
+  });
+
+  const dUnit = allDias.length ? round1(Math.max(...allDias) - Math.min(...allDias)) : 0;
+  const stU = dUnit > r.maxDeltaUnit ? `CRIT` : dUnit > r.maxDeltaUnit * 0.85 ? `WARN` : `OK`;
+  rows.push({ scope: `Composición ${unit.id}`, detail: `Total unidad`, val: dUnit, limit: r.maxDeltaUnit, status: stU });
+
+  return { rows, maxAxle, maxBogie, maxCar, dUnit };
+}
+
+function computeUnitWearAnalytics(unit) {
+  const r = SERIES_RULES[unit.series];
+  const stats = computeRawWheelStats(unit.cars);
+  const deltas = evaluateUnitDeltas(unit);
+  const cycles = [...unit.cycles].sort((a, b) => a.km - b.km);
+
+  let rateDia10k = 2.1;
+  let rateSd10k = 0.62;
+  let rateQr10k = 0.34;
+
+  // Compare from most recent DT (or first cycle) to latest without lathe reset in between
+  let baseIdx = 0;
+  for (let i = cycles.length - 1; i >= 0; i--) {
+    if (cycles[i].type === `DT`) { baseIdx = i; break; }
+  }
+  const first = cycles[baseIdx] || cycles[0];
+  const last = cycles[cycles.length - 1];
+  let dkCycle = 0;
+  if (first && last && last.km > first.km) {
+    dkCycle = (last.km - first.km) / 10000;
+    const dDia = (first.minDia - last.minDia) / dkCycle;
+    const dSd = (first.minSd - last.minSd) / dkCycle;
+    const dQr = (first.minQr - last.minQr) / dkCycle;
+    if (dDia > 0.2) rateDia10k = round2(dDia);
+    if (dSd > 0.05) rateSd10k = round2(dSd);
+    if (dQr > 0.03) rateQr10k = round2(dQr);
+  }
+  const rateDelta10k = dkCycle >= 0.2 ? round2(deltas.maxAxle / dkCycle) : round2(deltas.maxAxle / 4.2);
+
+  const kmRemDia = Math.max(0, Math.round(((stats.minDia - r.diaAlert) / Math.max(0.2, rateDia10k)) * 10000));
+  const kmRemSd = Math.max(0, Math.round(((stats.minSd - r.sdWarn) / Math.max(0.05, rateSd10k)) * 10000));
+  const kmRemQr = Math.max(0, Math.round(((stats.minQr - r.qrWarn) / Math.max(0.03, rateQr10k)) * 10000));
+
+  let limitingParam = `Diámetro Ø`;
+  let kmToLathe = kmRemDia;
+  let activeRate = `${formatNum(rateDia10k, 2)} mm/10k`;
+
+  if (kmRemSd < kmToLathe) {
+    kmToLathe = kmRemSd;
+    limitingParam = `Espesor Sd`;
+    activeRate = `${formatNum(rateSd10k, 2)} mm/10k`;
+  }
+  if (kmRemQr < kmToLathe) {
+    kmToLathe = kmRemQr;
+    limitingParam = `Cota qR`;
+    activeRate = `${formatNum(rateQr10k, 2)} mm/10k`;
+  }
+  if (deltas.maxAxle > r.maxDeltaAxle || deltas.maxBogie > r.maxDeltaBogie) {
+    kmToLathe = 0;
+    limitingParam = `Tolerancia ΔØ`;
+    activeRate = `Excedida`;
+  }
+
+  const kmDay = Math.max(40, Number(unit.kmPerDay) || r.defaultKmDay);
+  const daysRemaining = Math.max(0, Math.round(kmToLathe / kmDay));
+  const estDate = new Date(getTodayDate().getTime() + daysRemaining * 86400000);
+  const estDateStr = formatLocalDateIso(estDate);
+
+  const nextIm1 = Math.ceil((unit.km + 1) / r.im1Interval) * r.im1Interval;
+  const kmToIm1 = nextIm1 - unit.km;
+
+  return {
+    stats,
+    deltas,
+    rateDia10k,
+    rateSd10k,
+    rateQr10k,
+    rateDelta10k,
+    kmToLathe,
+    daysRemaining,
+    estDateStr,
+    limitingParam,
+    activeRate,
+    nextIm1,
+    kmToIm1
+  };
+}
+
+function evaluateUnitSummary(unit) {
+  const r = SERIES_RULES[unit.series];
+  const wheels = getAllUnitWheels(unit);
+  let critCount = 0, warnCount = 0;
+  wheels.forEach(item => {
+    const ev = evaluateWheelStatus(item.wheel, item.axle.dci, r);
+    if (ev.level === `CRIT`) critCount++;
+    else if (ev.level === `WARN`) warnCount++;
+  });
+  const an = computeUnitWearAnalytics(unit);
+  const deltaCrit = an.deltas.rows.some(row => row.status === `CRIT`);
+  const deltaWarn = an.deltas.rows.some(row => row.status === `WARN`);
+  const hasFlatCrit = (unit.flatIncidents || []).some(i => i.level === `CRIT`);
+  const hasFlatWarn = (unit.flatIncidents || []).some(i => i.level === `WARN`);
+
+  let status = `OK`;
+  if (critCount > 0 || deltaCrit || hasFlatCrit) status = `CRIT`;
+  else if (warnCount > 0 || deltaWarn || hasFlatWarn || an.kmToLathe <= 15000) status = `WARN`;
+
+  return { status, critCount, warnCount, analytics: an };
+}
+
+function getActiveUnit() {
+  if (!appState.units || !appState.units.length) {
+    appState.units = buildInitialFleetUnits();
+  }
+  return appState.units.find(u => u.id === appState.activeUnitId) || appState.units[0];
+}
+
+/* Navigation & Selectors */
+function switchTab(tabName) {
+  appState.activeTab = tabName;
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    const active = btn.dataset.tab === tabName;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-selected', active ? 'true' : 'false');
+  });
+  document.querySelectorAll('.tab-view').forEach(sec => {
+    sec.classList.toggle('is-active', sec.id === `view-${tabName}`);
+  });
+  renderAllActiveViews();
+  persistState();
+}
+
+function populateUnitSelectors() {
+  const globalSel = document.getElementById('global-unit-select');
+  const eamSel = document.getElementById('eam-target-unit');
+  const optionsHtml = appState.units.map(u => {
+    return `<option value="${escapeHtml(u.id)}">${escapeHtml(u.id)} · ${escapeHtml(u.comp)}</option>`;
+  }).join('');
+  if (globalSel) {
+    globalSel.innerHTML = optionsHtml;
+    globalSel.value = appState.activeUnitId;
+  }
+  if (eamSel) {
+    eamSel.innerHTML = optionsHtml;
+    eamSel.value = appState.activeUnitId;
+  }
+  syncEamKmInput();
+}
+
+function syncEamKmInput() {
+  const eamSel = document.getElementById('eam-target-unit');
+  const eamKm = document.getElementById('eam-km-input');
+  if (!eamSel || !eamKm) return;
+  const u = appState.units.find(item => item.id === eamSel.value) || getActiveUnit();
+  if (u) eamKm.value = u.km + 2500;
+}
+
+function selectUnit(unitId, targetTab) {
+  const exists = appState.units.some(u => u.id === unitId);
+  if (!exists) return;
+  appState.activeUnitId = unitId;
+  appState.selectedWheelKey = null;
+
+  const globalSel = document.getElementById('global-unit-select');
+  if (globalSel) globalSel.value = unitId;
+  const eamSel = document.getElementById('eam-target-unit');
+  if (eamSel) eamSel.value = unitId;
+  syncEamKmInput();
+
+  if (targetTab) {
+    switchTab(targetTab);
+  } else {
+    renderAllActiveViews();
+    persistState();
+  }
+}
+
+/* TAB 1: PANEL DE FLOTA */
+function renderFleetKPIs() {
+  const grid = document.getElementById('fleet-kpi-grid');
+  if (!grid) return;
+
+  let okCount = 0, warnCount = 0, critCount = 0, totalBogies = 0, totalAxles = 0, totalWheels = 0;
+  let soonestKm = Infinity, soonestUnit = `--`;
+
+  appState.units.forEach(u => {
+    const sum = evaluateUnitSummary(u);
+    if (sum.status === `OK`) okCount++;
+    else if (sum.status === `WARN`) warnCount++;
+    else critCount++;
+
+    u.cars.forEach(c => {
+      if (!c.suspended) {
+        totalBogies += c.bogies.length;
+        c.bogies.forEach(b => {
+          totalAxles += b.axles.length;
+          totalWheels += b.axles.length * 2;
+        });
+      }
+    });
+
+    if (sum.analytics.kmToLathe < soonestKm) {
+      soonestKm = sum.analytics.kmToLathe;
+      soonestUnit = u.id;
+    }
+  });
+
+  grid.innerHTML = `
+    <div class="metric-tile">
+      <span class="data-label">Flota Monitorizada</span>
+      <span class="metric-value">${appState.units.length} Uds.</span>
+      <span class="metric-note is-info">${totalBogies} bogies · ${totalAxles} ejes · ${totalWheels} ruedas</span>
+    </div>
+    <div class="metric-tile">
+      <span class="data-label">Disponibilidad Normativa</span>
+      <span class="metric-value">${okCount} / ${appState.units.length}</span>
+      <span class="metric-note is-ok">Conformes en tolerancia SFM</span>
+    </div>
+    <div class="metric-tile">
+      <span class="data-label">Alertas Preventivas</span>
+      <span class="metric-value">${warnCount}</span>
+      <span class="metric-note is-warn">Próximas a perfilado económico</span>
+    </div>
+    <div class="metric-tile">
+      <span class="data-label">Prioridad Torno Crítica</span>
+      <span class="metric-value">${critCount}</span>
+      <span class="metric-note is-crit">Próxima: Ud. ${soonestUnit} (${soonestKm.toLocaleString('es-ES')} km)</span>
+    </div>
+  `;
+}
+
+function sortFleetTable(key) {
+  if (appState.fleetSort.key === key) {
+    appState.fleetSort.dir = appState.fleetSort.dir === `asc` ? `desc` : `asc`;
+  } else {
+    appState.fleetSort.key = key;
+    appState.fleetSort.dir = `asc`;
+  }
+  renderFleetTable();
+}
+
+function renderFleetTable() {
+  const tbody = document.getElementById('fleet-table-body');
+  if (!tbody) return;
+
+  const seriesFilter = (document.getElementById('fleet-filter-series') || {}).value || `ALL`;
+  const statusFilter = (document.getElementById('fleet-filter-status') || {}).value || `ALL`;
+  const search = ((document.getElementById('fleet-search') || {}).value || ``).trim().toLowerCase();
+
+  let rows = appState.units.map(u => {
+    const sum = evaluateUnitSummary(u);
+    const an = sum.analytics;
+    const bogies = u.cars.reduce((acc, c) => acc + (c.suspended ? 0 : c.bogies.length), 0);
+    const axles = bogies * 2;
+    return {
+      unit: u,
+      sum,
+      an,
+      bogies,
+      axles,
+      maxDeltaCombined: Math.max(an.deltas.maxAxle, an.deltas.maxBogie)
+    };
+  });
+
+  rows = rows.filter(row => {
+    if (seriesFilter !== `ALL` && row.unit.series !== seriesFilter) return false;
+    if (statusFilter !== `ALL` && row.sum.status !== statusFilter) return false;
+    if (search && !row.unit.id.toLowerCase().includes(search) && !row.unit.comp.toLowerCase().includes(search)) return false;
+    return true;
+  });
+
+  const rankStatus = { CRIT: 0, WARN: 1, OK: 2 };
+  const { key, dir } = appState.fleetSort;
+  const mult = dir === `asc` ? 1 : -1;
+
+  rows.sort((a, b) => {
+    let va, vb;
+    if (key === `id`) { va = a.unit.id; vb = b.unit.id; return va.localeCompare(vb) * mult; }
+    if (key === `km`) { va = a.unit.km; vb = b.unit.km; return (va - vb) * mult; }
+    if (key === `minDia`) { va = a.an.stats.minDia; vb = b.an.stats.minDia; return (va - vb) * mult; }
+    if (key === `minSd`) { va = a.an.stats.minSd; vb = b.an.stats.minSd; return (va - vb) * mult; }
+    if (key === `minQr`) { va = a.an.stats.minQr; vb = b.an.stats.minQr; return (va - vb) * mult; }
+    if (key === `maxDelta`) { va = a.maxDeltaCombined; vb = b.maxDeltaCombined; return (va - vb) * mult; }
+    if (key === `kmToLathe`) { va = a.an.kmToLathe; vb = b.an.kmToLathe; return (va - vb) * mult; }
+    if (key === `nextDate`) { return a.an.estDateStr.localeCompare(b.an.estDateStr) * mult; }
+    va = rankStatus[a.sum.status]; vb = rankStatus[b.sum.status];
+    if (va !== vb) return (va - vb) * mult;
+    return a.an.kmToLathe - b.an.kmToLathe;
+  });
+
+  document.querySelectorAll('.th-sort-btn .sort-arrow').forEach(el => { el.textContent = ``; });
+  const activeArrow = document.querySelector(`.th-sort-btn[data-sort="${key}"] .sort-arrow`);
+  if (activeArrow) activeArrow.textContent = dir === `asc` ? `↑` : `↓`;
+
+  if (!rows.length) {
+    tbody.innerHTML = `<tr><td colspan="10" class="sub-muted">No hay unidades que coincidan con los filtros seleccionados.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = rows.map(row => {
+    const { unit, sum, an, bogies, axles } = row;
+    const r = SERIES_RULES[unit.series];
+    const chipCls = sum.status === `CRIT` ? `chip-crit` : sum.status === `WARN` ? `chip-warn` : `chip-ok`;
+    const chipTxt = sum.status === `CRIT` ? `CRÍTICO` : sum.status === `WARN` ? `ALERTA` : `CONFORME`;
+    const selCls = unit.id === appState.activeUnitId ? `is-selected-row` : ``;
+    return `
+      <tr class="${selCls}" data-select-unit="${escapeHtml(unit.id)}" data-target-tab="unidad">
+        <td><strong>${escapeHtml(unit.id)}</strong> <span class="mono-val sub-muted">· ${escapeHtml(unit.comp)}</span><br><span class="data-label">${escapeHtml(r.label)}</span></td>
+        <td class="mono-val">${bogies}B / ${axles}E</td>
+        <td class="num-col">${unit.km.toLocaleString('es-ES')}</td>
+        <td class="num-col">${formatNum(an.stats.minDia)} mm</td>
+        <td class="num-col">${formatNum(an.stats.minSd)} mm</td>
+        <td class="num-col">${formatNum(an.stats.minQr)} mm</td>
+        <td class="num-col">${formatNum(an.deltas.maxAxle)} / ${formatNum(an.deltas.maxBogie)} mm</td>
+        <td class="num-col">${an.kmToLathe.toLocaleString('es-ES')} km</td>
+        <td class="num-col">${escapeHtml(an.estDateStr)}</td>
+        <td><span class="status-chip ${chipCls}">${chipTxt}</span></td>
+      </tr>
+    `;
+  }).join('');
+}
+
+/* Flat Spots */
+function populateFlatWheelSelect() {
+  const sel = document.getElementById('flat-wheel-select');
+  if (!sel) return;
+  const prevVal = sel.value;
+  const unit = getActiveUnit();
+  const wheels = getAllUnitWheels(unit);
+  sel.innerHTML = wheels.map(w => `<option value="${escapeHtml(w.wheel.key)}">${escapeHtml(w.car.plate)} · Eje ${w.axle.axleNum} [${escapeHtml(w.wheel.side)}] (Ø ${formatNum(w.wheel.dia)})</option>`).join('');
+  if (prevVal && wheels.some(w => w.wheel.key === prevVal)) sel.value = prevVal;
+  evaluateFlatSpotPreview();
+  renderFlatIncidentsList();
+}
+
+function evaluateFlatSpotPreview() {
+  const typeEl = document.getElementById('flat-type-select');
+  const lenEl = document.getElementById('flat-length-input');
+  const box = document.getElementById('flat-spot-verdict');
+  if (!typeEl || !lenEl || !box) return null;
+
+  const type = typeEl.value;
+  const len = Math.max(1, Number(lenEl.value) || 0);
+  let cls = `callout-ok`, level = `OK`, title = ``, body = ``;
+
+  if (type === `single`) {
+    if (len < 10) {
+      cls = `callout-ok`; level = `OK`;
+      title = `Plano Aislado Leve (L < 10 mm) — Sin Intervención`;
+      body = `Plano de ${len} mm dentro de tolerancia operativa. Monitorización visual en revisiones regulares.`;
+    } else if (len < 30) {
+      cls = `callout-ok`; level = `OK`;
+      title = `Plano Aislado Menor (10 ≤ L < 30 mm) — Vigilancia Preventiva`;
+      body = `Plano aislado de ${len} mm. Registrar longitud en ficha técnica y efectuar seguimiento acústico en vía.`;
+    } else if (len < 45) {
+      cls = `callout-warn`; level = `WARN`;
+      title = `Plano Aislado Moderado (30 ≤ L < 45 mm) — Programar Reperfilado`;
+      body = `Plano de ${len} mm. Evaluación técnica para programar reperfilado en el próximo paso por taller de Son Rullán.`;
+    } else if (len < 60) {
+      cls = `callout-warn`; level = `WARN`;
+      title = `Plano Aislado Significativo (45 ≤ L < 60 mm) — Limitación Temporal de Marcha`;
+      body = `Plano de ${len} mm genera impacto dinámico elevado en carril. Limitar velocidad de marcha y programar torno de foso inmediato.`;
+    } else {
+      cls = `callout-crit`; level = `CRIT`;
+      title = `INMOVILIZACIÓN INMEDIATA — PLANO AISLADO GRAVE (L ≥ 60 mm)`;
+      body = `Plano severo de ${len} mm. Prohibido circular en servicio comercial; retorno a taller y torneado urgente en torno de foso.`;
+    }
+  } else {
+    if (len <= 250) {
+      cls = `callout-warn`; level = `WARN`;
+      title = `Planos Múltiples Leves (${len} mm ≤ 250 mm acumulados)`;
+      body = `Sin intervención mecánica inmediata; mantener seguimiento preventivo y vigilancia acústica.`;
+    } else {
+      cls = `callout-crit`; level = `CRIT`;
+      title = `INMOVILIZACIÓN INMEDIATA — PLANOS MÚLTIPLES SEVEROS (${len} mm > 250 mm)`;
+      body = `Perímetro acumulado superior a 250 mm. Retirar unidad del servicio y ejecutar torneado obligatorio.`;
+    }
+  }
+
+  box.className = `callout ${cls}`;
+  box.innerHTML = `<p class="callout-title">${title}</p><p class="callout-body">${body}</p>`;
+  return { type, len, level, title };
+}
+
+function registerFlatSpotIncident() {
+  const res = evaluateFlatSpotPreview();
+  const unit = getActiveUnit();
+  const wheelSel = document.getElementById('flat-wheel-select');
+  if (!res || !unit || !wheelSel || !wheelSel.options.length) return;
+
+  unit.flatIncidents = unit.flatIncidents || [];
+  unit.flatIncidents.unshift({
+    id: Date.now(),
+    date: getTodayIso(),
+    wheelKey: wheelSel.value,
+    wheelLabel: wheelSel.options[wheelSel.selectedIndex].text,
+    type: res.type === `single` ? `Aislado` : `Múltiple`,
+    len: res.len,
+    level: res.level,
+    verdict: res.title
+  });
+
+  renderFlatIncidentsList();
+  renderFleetTable();
+  renderFleetKPIs();
+  persistState([unit.id]);
+  showToast(`Incidencia por plano registrada en unidad ${unit.id}.`);
+}
+
+function removeFlatIncident(incId) {
+  const unit = getActiveUnit();
+  if (!unit || !unit.flatIncidents) return;
+  unit.flatIncidents = unit.flatIncidents.filter(i => String(i.id) !== String(incId));
+  renderFlatIncidentsList();
+  renderFleetTable();
+  renderFleetKPIs();
+  persistState([unit.id]);
+}
+
+function renderFlatIncidentsList() {
+  const box = document.getElementById('flat-incidents-list');
+  if (!box) return;
+  const unit = getActiveUnit();
+  if (!unit) return;
+  const list = unit.flatIncidents || [];
+  if (!list.length) {
+    box.innerHTML = `<p class="panel-subtitle">Sin incidencias activas por planos de rueda en la unidad ${escapeHtml(unit.id)}.</p>`;
+    return;
+  }
+  box.innerHTML = list.map(i => `
+    <div class="tol-row">
+      <div>
+        <strong>${escapeHtml(i.wheelLabel)}</strong> · <span class="mono-val">${escapeHtml(i.type)} (${escapeHtml(i.len)} mm)</span>
+        <div class="panel-subtitle">${escapeHtml(i.verdict)} · ${escapeHtml(i.date || '')}</div>
+      </div>
+      <button type="button" class="btn btn-sm" data-remove-flat="${escapeHtml(i.id)}">Cerrar aviso</button>
+    </div>
+  `).join('');
+}
+
+/* TAB 2: GEMELO DIGITAL Y ESQUEMA HORIZONTAL */
+function renderUnitKPIs(unit) {
+  const grid = document.getElementById('unit-kpi-grid');
+  if (!grid || !unit) return;
+  const r = SERIES_RULES[unit.series];
+  const an = computeUnitWearAnalytics(unit);
+  const minLife = ((an.stats.minDia - r.diaMin) / Math.max(1, r.diaNom - r.diaMin)) * 100;
+
+  grid.innerHTML = `
+    <div class="metric-tile">
+      <span class="data-label">Unidad Activa (${r.label})</span>
+      <span class="metric-value">${unit.id}</span>
+      <span class="metric-note is-info">${unit.comp} · ${unit.km.toLocaleString('es-ES')} km</span>
+    </div>
+    <div class="metric-tile">
+      <span class="data-label">Ø Mínimo / Vida Consumible</span>
+      <span class="metric-value">${formatNum(an.stats.minDia)} mm</span>
+      <span class="metric-note ${minLife <= 10 ? 'is-crit' : minLife <= 30 ? 'is-warn' : 'is-ok'}">${formatNum(Math.max(0, minLife), 0)}% restante (Mín. ${r.diaMin} mm)</span>
+    </div>
+    <div class="metric-tile">
+      <span class="data-label">Pestaña Crítica (Sd / qR)</span>
+      <span class="metric-value">${formatNum(an.stats.minSd)} / ${formatNum(an.stats.minQr)}</span>
+      <span class="metric-note ${an.stats.minSd < r.sdMin || an.stats.minQr <= r.qrMin ? 'is-crit' : 'is-ok'}">Lím. Sd ${r.sdMin} · qR ${r.qrMin} mm</span>
+    </div>
+    <div class="metric-tile">
+      <span class="data-label">Horizonte a Torno</span>
+      <span class="metric-value">${an.kmToLathe.toLocaleString('es-ES')} km</span>
+      <span class="metric-note ${an.kmToLathe <= 5000 ? 'is-crit' : an.kmToLathe <= 15000 ? 'is-warn' : 'is-ok'}">${an.daysRemaining} días (${an.estDateStr}) · ${an.limitingParam}</span>
+    </div>
+  `;
+}
+
+function renderHorizontalTrainSchematic(unit) {
+  const container = document.getElementById('horizontal-train-container');
+  const titleEl = document.getElementById('schematic-title');
+  if (!container) return;
+  const r = SERIES_RULES[unit.series];
+  if (titleEl) titleEl.textContent = `Esquema Horizontal de Rodadura — ${unit.id} (${r.fullName})`;
+
+  const wheels = getAllUnitWheels(unit);
+  if (!appState.selectedWheelKey || !wheels.some(w => w.wheel.key === appState.selectedWheelKey)) {
+    let worst = wheels[0];
+    wheels.forEach(w => { if (w.wheel.dia < worst.wheel.dia) worst = w; });
+    appState.selectedWheelKey = worst ? worst.wheel.key : null;
+  }
+
+  container.innerHTML = unit.cars.map(car => {
+    if (car.suspended) {
+      return `
+        <div class="train-car train-car-suspended">
+          <div class="train-car-head">
+            <span class="car-code">${car.code}</span>
+            <span class="car-plate">${car.plate}</span>
+          </div>
+          <div class="suspended-body">
+            <span class="status-chip chip-info">MÓDULO SUSPENDIDO</span>
+            <span class="panel-subtitle">Sin bogies propios (articulado entre A y C)</span>
+          </div>
+          <span class="data-label suspended-footer-label">0 BOGIES · 0 EJES</span>
+        </div>
+      `;
+    }
+
+    const bogiesHtml = car.bogies.map(bogie => {
+      const axlesHtml = bogie.axles.map(axle => {
+        const lifeR = getWheelLifePct(axle.R, r);
+        const lifeL = getWheelLifePct(axle.L, r);
+        const clsLifeR = lifeR <= 10 ? `life-crit` : lifeR <= 30 ? `life-warn` : ``;
+        const clsLifeL = lifeL <= 10 ? `life-crit` : lifeL <= 30 ? `life-warn` : ``;
+        const selR = axle.R.key === appState.selectedWheelKey ? `is-selected` : ``;
+        const selL = axle.L.key === appState.selectedWheelKey ? `is-selected` : ``;
+        const dAxle = Math.abs(axle.R.dia - axle.L.dia);
+        const shaftCls = dAxle > r.maxDeltaAxle ? `st-crit` : dAxle > r.maxDeltaAxle * 0.8 ? `st-warn` : ``;
+
+        return `
+          <div class="axle-column">
+            <button type="button" class="wheel-node ${clsLifeR} ${selR}" data-wheel-key="${escapeHtml(axle.R.key)}" title="Eje ${axle.axleNum} Rueda Derecha [D] · Vida Ø ${formatNum(lifeR, 0)}%">
+              <span class="wheel-tag">E${axle.axleNum} [D]</span>
+              <span class="wheel-dia">${formatNum(axle.R.dia)}</span>
+              <span class="wheel-sub">Sd ${formatNum(axle.R.sd)} · ${formatNum(lifeR, 0)}%</span>
+            </button>
+            <div class="axle-shaft ${shaftCls}" title="ΔØ eje: ${formatNum(dAxle)} mm · DCI: ${formatNum(axle.dci)} mm"></div>
+            <span class="axle-id-tag">Δ${formatNum(dAxle)}</span>
+            <div class="axle-shaft ${shaftCls}"></div>
+            <button type="button" class="wheel-node ${clsLifeL} ${selL}" data-wheel-key="${escapeHtml(axle.L.key)}" title="Eje ${axle.axleNum} Rueda Izquierda [I] · Vida Ø ${formatNum(lifeL, 0)}%">
+              <span class="wheel-tag">E${axle.axleNum} [I]</span>
+              <span class="wheel-dia">${formatNum(axle.L.dia)}</span>
+              <span class="wheel-sub">Sd ${formatNum(axle.L.sd)} · ${formatNum(lifeL, 0)}%</span>
+            </button>
+          </div>
+        `;
+      }).join('');
+
+      return `
+        <div class="bogie-box">
+          <div class="bogie-label">
+            <span>${bogie.label}</span>
+            <span>DCI ${formatNum(bogie.axles[0].dci)}</span>
+          </div>
+          <div class="axles-horizontal">${axlesHtml}</div>
+        </div>
+      `;
+    }).join('');
+
+    return `
+      <div class="train-car">
+        <div class="train-car-head">
+          <span class="car-code">${car.code}</span>
+          <span class="car-plate">${car.plate}</span>
+        </div>
+        <div class="bogies-row">${bogiesHtml}</div>
+      </div>
+    `;
+  }).join('');
+}
+
+function selectWheel(wheelKey) {
+  appState.selectedWheelKey = wheelKey;
+  renderHorizontalTrainSchematic(getActiveUnit());
+  loadSelectedWheelIntoInspector();
+  persistState();
+}
+
+function findSelectedWheelObj(unit) {
+  const wheels = getAllUnitWheels(unit);
+  return wheels.find(w => w.wheel.key === appState.selectedWheelKey) || wheels[0] || null;
+}
+
+function loadSelectedWheelIntoInspector() {
+  const unit = getActiveUnit();
+  const found = findSelectedWheelObj(unit);
+  if (!found) return;
+  const { car, bogie, axle, wheel } = found;
+
+  const titleEl = document.getElementById('inspector-wheel-title');
+  const subEl = document.getElementById('inspector-wheel-subtitle');
+  if (titleEl) titleEl.textContent = `Rueda ${car.plate} · Eje ${axle.axleNum} [${wheel.side === 'D' ? 'Derecha' : 'Izquierda'}]`;
+  if (subEl) subEl.textContent = `${car.code} · ${bogie.label} · Edición en tiempo real sincronizada con perfil CAD`;
+
+  const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val; };
+  setVal('inp-dia', wheel.dia);
+  setVal('inp-sd', wheel.sd);
+  setVal('inp-sh', wheel.sh);
+  setVal('inp-qr', wheel.qr);
+  setVal('inp-dci', axle.dci);
+  setVal('inp-km-new', unit.km);
+
+  previewSelectedWheelEdits();
+}
+
+function previewSelectedWheelEdits() {
+  const unit = getActiveUnit();
+  const r = SERIES_RULES[unit.series];
+  const found = findSelectedWheelObj(unit);
+  if (!found || !r) return;
+
+  const readNum = (id) => {
+    const el = document.getElementById(id);
+    if (!el) return NaN;
+    return parseFloat(String(el.value).replace(',', '.'));
+  };
+
+  const dia = readNum('inp-dia');
+  const sd = readNum('inp-sd');
+  const sh = readNum('inp-sh');
+  const qr = readNum('inp-qr');
+  const dci = readNum('inp-dci');
+
+  const probe = {
+    dia: Number.isFinite(dia) ? dia : found.wheel.dia,
+    sd: Number.isFinite(sd) ? sd : found.wheel.sd,
+    sh: Number.isFinite(sh) ? sh : found.wheel.sh,
+    qr: Number.isFinite(qr) ? qr : found.wheel.qr
+  };
+  const probeDci = Number.isFinite(dci) ? dci : found.axle.dci;
+  const ev = evaluateWheelStatus(probe, probeDci, r);
+
+  const toggleErr = (id, condErr, condWarn) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.classList.toggle('state-error', Boolean(condErr));
+    el.classList.toggle('state-warn', Boolean(!condErr && condWarn));
+  };
+  toggleErr('inp-dia', probe.dia <= r.diaMin, probe.dia <= r.diaWarn);
+  toggleErr('inp-sd', probe.sd < r.sdMin, probe.sd <= r.sdWarn);
+  toggleErr('inp-sh', probe.sh >= r.shMax, probe.sh >= r.shWarn);
+  toggleErr('inp-qr', probe.qr <= r.qrMin, probe.qr <= r.qrWarn);
+  toggleErr('inp-dci', false, probeDci < r.dciMin || probeDci > r.dciMax);
+
+  const badge = document.getElementById('inspector-wheel-badge');
+  if (badge) {
+    badge.className = `status-chip ${ev.level === 'CRIT' ? 'chip-crit' : ev.level === 'WARN' ? 'chip-warn' : 'chip-ok'}`;
+    badge.textContent = ev.level === `CRIT` ? `CRÍTICO` : ev.level === `WARN` ? `PRECAUCIÓN` : `CONFORME`;
+  }
+
+  const valBox = document.getElementById('wheel-live-validation');
+  if (valBox) {
+    if (ev.level === `CRIT`) {
+      valBox.className = `callout callout-crit`;
+      valBox.innerHTML = `<p class="callout-title">Cota fuera de norma SFM — Requiere intervención inmediata</p><p class="callout-body">${ev.critReasons.join(' · ')}</p>`;
+    } else if (ev.level === `WARN`) {
+      valBox.className = `callout callout-warn`;
+      valBox.innerHTML = `<p class="callout-title">Aviso de desgaste próximo a umbral</p><p class="callout-body">${ev.warnReasons.join(' · ')} · Evaluar perfil económico en torno.</p>`;
+    } else {
+      valBox.className = `callout callout-ok`;
+      valBox.innerHTML = `<p class="callout-title">Geometría en tolerancia normativa</p><p class="callout-body">Vida consumible restante de diámetro: ${formatNum(ev.lifePct, 1)}% (${formatNum(probe.dia - r.diaMin)} mm hasta ${r.diaMin} mm).</p>`;
+    }
+  }
+
+  renderReactiveWheelProfileSVG(probe, probeDci, r, ev.level);
+}
+
+/* ============================================================================
+   PERFIL CAD VECTORIAL CONTINUO — IDÉNTICO A 'Captura de pantalla 2026-12-02 131336.jpg'
+   Orientación: llanta exterior a la izquierda, pestaña y cara interna a la derecha.
+   Curvas Bézier G1 continuas: chaflán 45°, cono exterior, rodadura suave,
+   garganta cóncava, flanco activo, cúpula circular y cara trasera inclinada.
+   ============================================================================ */
+function renderReactiveWheelProfileSVG(wheel, dci, rule, level) {
+  const svg = document.getElementById('wheel-profile-svg');
+  if (!svg) return;
+
+  const limitLabel = document.getElementById('profile-limits-label');
+  if (limitLabel) {
+    limitLabel.textContent = `Ø Nom ${rule.diaNom} / Mín ${rule.diaMin} · Sd ≥ ${rule.sdMin} · qR ≥ ${rule.qrMin}`;
+  }
+
+  // Paleta de colores Aurora
+  const strokeColor = level === 'CRIT' ? 'var(--error)' : level === 'WARN' ? 'var(--warning)' : 'var(--tertiary)';
+  const fillColor = level === 'CRIT' ? 'var(--error-tint)' : level === 'WARN' ? 'var(--amber-tint)' : 'var(--sage-tint)';
+
+  // Desgaste radial de diámetro: Δr = (Ønom - Øactual) / 2
+  const radialWearMm = Math.max(-2, Math.min(28, (rule.diaNom - wheel.dia) / 2));
+
+  // Mapeo de coordenadas CAD 1:1 (Origen x=0 en cara interna DERECHA, creciendo hacia la izquierda)
+  const sx = 3.1; // px por mm horizontal
+  const sy = 3.1; // px por mm vertical
+  const ox = 520; // Posición X de la cara interna nominal (derecha)
+  const oy = round1(172 - Math.max(0, radialWearMm - 12) * sy); // Auto-encuadre para desgastes severos
+  const yBottom = Math.min(-26.0, -radialWearMm - 14.0);
+
+  function px(xFromBackMm) { return round1(ox - xFromBackMm * sx); }
+  function py(yMm) { return round1(oy - yMm * sy); }
+
+  // Generador de perfil CAD continuo G1 idéntico a la imagen de referencia
+  const buildWheelContour = (sdVal, shVal, qrVal, dropMm, backOffsetMm) => {
+    const treadY = -dropMm;
+    const crestY = treadY + shVal;
+    const y10 = treadY + 10.0;        // Plano de medición Sd y base qR (+10 mm)
+    const y2 = crestY - 2.0;          // Plano superior qR (2 mm bajo cresta)
+
+    // Distancias horizontales medidas desde la cara interna (derecha) hacia la izquierda
+    const backX = backOffsetMm;
+    const xSd = backX + sdVal;
+    const xQr = Math.max(backX + 10.0, backX + sdVal - qrVal);
+    const xTip = Math.max(backX + 8.5, Math.min(xQr - 4.2, backX + sdVal * 0.43));
+
+    const xOuterRim = backX + 135.0;  // Cara exterior de llanta (izquierda)
+    const xChamferTop = backX + 129.5;// Fin de chaflán recto a 45°
+    const xTreadBreak = backX + 105.0;// Quiebre entre cono exterior y rodadura principal (cota Sh)
+    const xTreadRef = backX + 70.0;   // Círculo de rodadura nominal a 70 mm
+    const xThroatStart = Math.min(backX + 76.0, Math.max(xSd + 24.0, xSd + 28.0));
+
+    const yChamferBot = Math.max(yBottom + 2.5, treadY - 9.5);
+    const yChamferTop = Math.max(yBottom + 6.0, treadY - 4.0);
+    const yTreadBreak = treadY;
+    const yThroatStart = treadY + 1.4;
+
+    // 1. Banda de rodadura central muy suave (de xTreadBreak a xThroatStart)
+    const dxTread = Math.max(8.0, xTreadBreak - xThroatStart);
+    const t1x = xTreadBreak - dxTread * 0.40;
+    const t1y = yTreadBreak + 0.25;
+    const t2x = xThroatStart + dxTread * 0.30;
+    const t2y = yThroatStart - 0.55;
+
+    // Altura exacta sobre la curva en el círculo de rodadura (x = 70 mm)
+    const uRef = Math.max(0, Math.min(1, (xTreadBreak - xTreadRef) / dxTread));
+    const mu = 1 - uRef;
+    const yTreadRef =
+      mu * mu * mu * yTreadBreak +
+      3 * mu * mu * uRef * t1y +
+      3 * mu * uRef * uRef * t2y +
+      uRef * uRef * uRef * yThroatStart;
+
+    // 2. Pendientes tangentes G1 en el flanco (+10 mm) y en el hombro superior (-2 mm)
+    const dxFlank = Math.max(3.0, xSd - xQr);
+    const dyFlank = Math.max(3.5, y2 - y10);
+    const dxTop = Math.max(3.5, xQr - xTip);
+    const dyTop = 2.0;
+
+    // Pendiente exacta de arco circular en (xQr, y2) tangente a la horizontal en xTip
+    const mQr = Math.min(1.4, (2 * dxTop * dyTop) / Math.max(4.0, dxTop * dxTop - dyTop * dyTop));
+    // Pendiente del flanco activo en +10 mm
+    const mSd = Math.max(mQr + 0.8, Math.max(1.85, (dyFlank / dxFlank) * 1.42));
+
+    // 3. Garganta cóncava amplia y suave (de xThroatStart a xSd, y10) con tangencia G1
+    const dxThroat = Math.max(10.0, xThroatStart - xSd);
+    const th1x = xThroatStart - dxThroat * 0.46;
+    const th1y = yThroatStart + (xThroatStart - th1x) * 0.08;
+    const dyBack = Math.min(5.2, (y10 - yThroatStart) * 0.58);
+    const th2y = y10 - dyBack;
+    const th2x = xSd + dyBack / mSd;
+
+    // 4. Flanco activo + hombro superior (de xSd, y10 a xQr, y2) con tangencia G1 en ambos nodos
+    const rawXCorner = (mSd * xSd - mQr * xQr - dyFlank) / (mSd - mQr);
+    const xCorner = Math.max(xQr + 0.6, Math.min(xSd - 0.6, rawXCorner));
+    const yCorner = Math.max(y10 + 1.0, Math.min(y2 - 0.4, y10 + mSd * (xSd - xCorner)));
+
+    const f1x = xSd + (xCorner - xSd) * 0.68;
+    const f1y = y10 + (yCorner - y10) * 0.68;
+    const f2x = xQr + (xCorner - xQr) * 0.68;
+    const f2y = y2 + (yCorner - y2) * 0.68;
+
+    // 5. Arco superior izquierdo de cresta (de xQr, y2 a xTip, crestY)
+    const dInter = Math.min(dxTop * 0.82, dyTop / Math.max(0.25, mQr));
+    const u1x = xQr - dInter * 0.65;
+    const u1y = y2 + dyTop * 0.65;
+    const u2x = xTip + (dxTop - dInter) * 0.65;
+    const u2y = crestY;
+
+    // 6. Arco superior derecho + cara trasera inclinada + vertical de cara interna
+    const xBackShoulder = backX + 2.0;
+    const yBackShoulder = crestY - Math.min(10.0, shVal * 0.34);
+    const yBackVert = treadY + Math.min(12.0, shVal * 0.42);
+    const mBackTaper = Math.max(1.8, (yBackShoulder - yBackVert) / Math.max(1.0, xBackShoulder - backX));
+
+    const dxBackDome = Math.max(4.0, xTip - xBackShoulder);
+    const dyBackDome = Math.max(3.0, crestY - yBackShoulder);
+    const b1x = xTip - dxBackDome * 0.56;
+    const b1y = crestY;
+    const b2y = yBackShoulder + dyBackDome * 0.48;
+    const b2x = xBackShoulder + (b2y - yBackShoulder) / mBackTaper;
+
+    // Trazado CAD continuo de izquierda (borde exterior) a derecha (cara interna)
+    const path = `M ${px(xOuterRim)} ${py(yBottom)}
+      L ${px(xOuterRim)} ${py(yChamferBot)}
+      L ${px(xChamferTop)} ${py(yChamferTop)}
+      L ${px(xTreadBreak)} ${py(yTreadBreak)}
+      C ${px(t1x)} ${py(t1y)}, ${px(t2x)} ${py(t2y)}, ${px(xThroatStart)} ${py(yThroatStart)}
+      C ${px(th1x)} ${py(th1y)}, ${px(th2x)} ${py(th2y)}, ${px(xSd)} ${py(y10)}
+      C ${px(f1x)} ${py(f1y)}, ${px(f2x)} ${py(f2y)}, ${px(xQr)} ${py(y2)}
+      C ${px(u1x)} ${py(u1y)}, ${px(u2x)} ${py(u2y)}, ${px(xTip)} ${py(crestY)}
+      C ${px(b1x)} ${py(b1y)}, ${px(b2x)} ${py(b2y)}, ${px(xBackShoulder)} ${py(yBackShoulder)}
+      L ${px(backX)} ${py(yBackVert)}
+      L ${px(backX)} ${py(yBottom)} Z`;
+
+    return {
+      path, treadY, crestY, y10, y2, backX, xTip, xQr, xSd,
+      xTreadRef, yTreadRef, xTreadBreak, xOuterRim, yBackVert
+    };
+  };
+
+  // 1. Perfil Nominal Nuevo (Referencia estática con trama diagonal CAD)
+  const nom = buildWheelContour(rule.sdNom, rule.shNom, rule.qrNom, 0, 0);
+
+  // 2. Perfil Medido Actual (100% reactivo; referencia DCI nominal de la serie)
+  const dciShift = (dci - rule.dciNom) * 0.3;
+  const act = buildWheelContour(wheel.sd, wheel.sh, wheel.qr, radialWearMm, dciShift);
+
+  // Posiciones de cotas siguiendo exactamente la distribución de la imagen de referencia
+  const dimSdY = py(act.crestY) - 18;
+  const dimShX = px(act.xTreadBreak);
+  const dimQrY = Math.min(py(yBottom) - 10, py(act.treadY - 9.0));
+  const qrMidX = round1((px(act.xSd) + px(act.xQr)) / 2);
+  const shMidY = round1((py(act.treadY) + py(act.crestY)) / 2);
+
+  svg.innerHTML = `
+    <defs>
+      <!-- Rayado diagonal descendente (\) idéntico a la imagen de referencia -->
+      <pattern id="nomHatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+        <line x1="0" y1="0" x2="0" y2="8" stroke="var(--outline)" stroke-width="1.2" opacity="0.6" />
+      </pattern>
+      <marker id="arrEnd" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+        <path d="M0,0 L6,3 L0,6 Z" fill="var(--primary)" />
+      </marker>
+      <marker id="arrStart" markerWidth="6" markerHeight="6" refX="1" refY="3" orient="auto">
+        <path d="M6,0 L0,3 L6,6 Z" fill="var(--primary)" />
+      </marker>
+      <marker id="arrDyn" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+        <path d="M0,0 L6,3 L0,6 Z" fill="${strokeColor}" />
+      </marker>
+      <marker id="arrDynStart" markerWidth="6" markerHeight="6" refX="1" refY="3" orient="auto">
+        <path d="M6,0 L0,3 L6,6 Z" fill="${strokeColor}" />
+      </marker>
+    </defs>
+
+    <!-- Línea del plano de rodadura nominal -->
+    <line x1="25" y1="${py(0)}" x2="575" y2="${py(0)}" stroke="var(--outline-variant)" stroke-dasharray="4 4" stroke-width="1" />
+    <text x="28" y="${py(0) - 6}" text-anchor="start" fill="var(--on-surface-variant)" font-family="Geist Mono, monospace" font-size="10">Rodadura nom. (Ø ${rule.diaNom})</text>
+
+    <!-- Perfil Nominal Nuevo (Discontinuo con rayado técnico CAD) -->
+    <path d="${nom.path}" fill="url(#nomHatch)" stroke="var(--secondary)" stroke-width="1.5" stroke-dasharray="6 3" />
+
+    <!-- Perfil Medido Actual (Curva continua suave G1) -->
+    <path d="${act.path}" fill="${fillColor}" opacity="0.34" />
+    <path d="${act.path}" fill="none" stroke="${strokeColor}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+
+    <!-- Líneas auxiliares horizontales (cresta y plano de rodadura actual) -->
+    <line x1="${dimShX - 6}" y1="${py(act.crestY)}" x2="${px(act.xTip)}" y2="${py(act.crestY)}" stroke="var(--outline)" stroke-width="0.9" />
+    <line x1="${dimShX - 6}" y1="${py(act.treadY)}" x2="${px(act.xSd + 4)}" y2="${py(act.treadY)}" stroke="var(--outline)" stroke-width="0.9" />
+
+    <!-- Cota Sh (Vertical sobre la banda de rodadura izquierda) -->
+    <line x1="${dimShX}" y1="${py(act.treadY)}" x2="${dimShX}" y2="${py(act.crestY)}" stroke="var(--primary)" stroke-width="1.4" marker-start="url(#arrStart)" marker-end="url(#arrEnd)" />
+    <text x="${dimShX - 8}" y="${shMidY}" text-anchor="middle" transform="rotate(-90 ${dimShX - 8} ${shMidY})" fill="var(--on-surface)" font-family="Geist Mono, monospace" font-size="11" font-weight="600">Sh ${formatNum(wheel.sh)}</text>
+  
+    <!-- Cota Sd (Superior sobre la pestaña, entre flanco a +10 mm y cara interna) -->
+    <line x1="${px(act.xSd)}" y1="${py(act.y10)}" x2="${px(act.xSd)}" y2="${dimSdY - 5}" stroke="var(--outline)" stroke-width="0.9" />
+    <line x1="${px(act.backX)}" y1="${py(act.yBackVert)}" x2="${px(act.backX)}" y2="${dimSdY - 5}" stroke="var(--outline)" stroke-width="0.9" />
+    <line x1="${px(act.xSd)}" y1="${dimSdY}" x2="${px(act.backX)}" y2="${dimSdY}" stroke="var(--primary)" stroke-width="1.5" marker-start="url(#arrStart)" marker-end="url(#arrEnd)" />
+    <text x="${round1((px(act.xSd) + px(act.backX)) / 2)}" y="${dimSdY - 6}" text-anchor="middle" fill="var(--primary)" font-family="Geist Mono, monospace" font-size="11" font-weight="600">Sd ${formatNum(wheel.sd)}</text>
+
+    <!-- Cota qR (Inferior dentro del perfil con halo limpio, idéntica a la imagen) -->
+    <line x1="${px(act.xSd)}" y1="${py(act.y10)}" x2="${px(act.xSd)}" y2="${dimQrY + 6}" stroke="var(--outline)" stroke-width="0.9" />
+    <line x1="${px(act.xQr)}" y1="${py(act.y2)}" x2="${px(act.xQr)}" y2="${dimQrY + 6}" stroke="var(--outline)" stroke-width="0.9" />
+    <rect x="${qrMidX - 30}" y="${dimQrY - 19}" width="60" height="16" rx="4" fill="var(--background)" opacity="0.88" />
+    <line x1="${px(act.xSd)}" y1="${dimQrY}" x2="${px(act.xQr)}" y2="${dimQrY}" stroke="${strokeColor}" stroke-width="1.5" marker-start="url(#arrDynStart)" marker-end="url(#arrDyn)" />
+    <text x="${qrMidX}" y="${dimQrY - 7}" text-anchor="middle" fill="${strokeColor}" font-family="Geist Mono, monospace" font-size="11" font-weight="600">qR ${formatNum(wheel.qr)}</text>
+
+    <!-- Círculo de rodadura a 70 mm y lectura de diámetro actual -->
+    <line x1="${px(act.xTreadRef)}" y1="${py(0)}" x2="${px(act.xTreadRef)}" y2="${py(act.yTreadRef)}" stroke="var(--warning)" stroke-width="1.5" />
+    <circle cx="${px(act.xTreadRef)}" cy="${py(act.yTreadRef)}" r="3.2" fill="${strokeColor}" />
+    <rect x="${px(act.xTreadRef) - 96}" y="${py(yBottom) - 21}" width="184" height="15" rx="3" fill="var(--background)" opacity="0.88" />
+    <text x="${px(act.xTreadRef) - 4}" y="${py(yBottom) - 10}" text-anchor="middle" fill="var(--on-surface)" font-family="Geist Mono, monospace" font-size="10.5">Ø ${formatNum(wheel.dia)} mm (Δr -${formatNum(radialWearMm)})</text>
+  `;
+}
+
+function saveWheelMeasurement() {
+  const unit = getActiveUnit();
+  const found = findSelectedWheelObj(unit);
+  if (!found) return;
+
+  const readNum = (id) => parseFloat(String((document.getElementById(id) || {}).value || '').replace(',', '.'));
+  const dia = readNum('inp-dia');
+  const sd = readNum('inp-sd');
+  const sh = readNum('inp-sh');
+  const qr = readNum('inp-qr');
+  const dci = readNum('inp-dci');
+  const kmNew = parseInt(String((document.getElementById('inp-km-new') || {}).value || unit.km), 10);
+  const typeNew = (document.getElementById('inp-type-new') || {}).value || `CL`;
+
+  if (![dia, sd, sh, qr, dci].every(Number.isFinite)) {
+    showToast(`Introduce valores numéricos válidos en todas las cotas de rueda.`);
+    return;
+  }
+
+  found.wheel.dia = round1(dia);
+  found.wheel.sd = round1(sd);
+  found.wheel.sh = round1(sh);
+  found.wheel.qr = round1(qr);
+  found.axle.dci = round1(dci);
+  if (Number.isFinite(kmNew) && kmNew >= unit.km) unit.km = kmNew;
+
+  const stats = computeRawWheelStats(unit.cars);
+  const todayIso = getTodayIso();
+  const wheelTag = `${found.car.plate} E${found.axle.axleNum}[${found.wheel.side}]`;
+  const lastCycle = unit.cycles[unit.cycles.length - 1];
+  if (
+    lastCycle &&
+    lastCycle.date === todayIso &&
+    lastCycle.km === unit.km &&
+    lastCycle.type === typeNew &&
+    String(lastCycle.note || '').startsWith('Edición manual')
+  ) {
+    lastCycle.minDia = stats.minDia;
+    lastCycle.avgDia = stats.avgDia;
+    lastCycle.minSd = stats.minSd;
+    lastCycle.minQr = stats.minQr;
+    if (!lastCycle.note.includes(wheelTag)) lastCycle.note = `${lastCycle.note}, ${wheelTag}`;
+  } else {
+    unit.cycles.push({
+      date: todayIso,
+      km: unit.km,
+      type: typeNew,
+      minDia: stats.minDia,
+      avgDia: stats.avgDia,
+      minSd: stats.minSd,
+      minQr: stats.minQr,
+      note: `Edición manual ${wheelTag} (Ø ${formatNum(dia)})`
+    });
+  }
+
+  renderAllActiveViews();
+  persistState([unit.id]);
+  showToast(`Cota guardada para ${unit.id} · Eje ${found.axle.axleNum}[${found.wheel.side}]`);
+}
+
+function renderDeltaMatrix(unit) {
+  const r = SERIES_RULES[unit.series];
+  const deltas = evaluateUnitDeltas(unit);
+  const subEl = document.getElementById('delta-limits-subtitle');
+  const summaryBox = document.getElementById('delta-summary-callout');
+  const container = document.getElementById('delta-matrix-container');
+  if (!container || !summaryBox) return;
+
+  if (subEl) subEl.textContent = `Límites ${r.label}: Eje ≤ ${r.maxDeltaAxle} mm · Bogie ≤ ${r.maxDeltaBogie} mm · Coche ≤ ${r.maxDeltaCar} mm · Unidad ≤ ${r.maxDeltaUnit} mm`;
+
+  const hasCrit = deltas.rows.some(row => row.status === `CRIT`);
+  const hasWarn = deltas.rows.some(row => row.status === `WARN`);
+
+  if (hasCrit) {
+    summaryBox.className = `callout callout-crit`;
+    summaryBox.innerHTML = `<p class="callout-title">Asimetría ΔØ fuera de tolerancia</p><p class="callout-body">Máx. Eje: ${formatNum(deltas.maxAxle)} mm · Máx. Bogie: ${formatNum(deltas.maxBogie)} mm. Programar emparejamiento en torno de foso.</p>`;
+  } else if (hasWarn) {
+    summaryBox.className = `callout callout-warn`;
+    summaryBox.innerHTML = `<p class="callout-title">Emparejamiento próximo a límite</p><p class="callout-body">Máx. Eje: ${formatNum(deltas.maxAxle)} mm · Máx. Bogie: ${formatNum(deltas.maxBogie)} mm. Vigilar deriva térmica o ataque oblicuo.</p>`;
+  } else {
+    summaryBox.className = `callout callout-ok`;
+    summaryBox.innerHTML = `<p class="callout-title">Emparejamiento cinemático conforme</p><p class="callout-body">Máx. Eje: ${formatNum(deltas.maxAxle)} mm · Máx. Bogie: ${formatNum(deltas.maxBogie)} mm · Composición: ${formatNum(deltas.dUnit)} mm.</p>`;
+  }
+
+  container.innerHTML = deltas.rows.map(row => {
+    const chipCls = row.status === `CRIT` ? `chip-crit` : row.status === `WARN` ? `chip-warn` : `chip-ok`;
+    return `
+      <div class="tol-row">
+        <div>
+          <strong>${row.scope}</strong>
+          <div class="panel-subtitle">${row.detail}</div>
+        </div>
+        <div class="action-row">
+          <span class="mono-val">${formatNum(row.val)} / ${formatNum(row.limit)} mm</span>
+          <span class="status-chip ${chipCls}">${row.status === 'OK' ? 'OK' : row.status === 'WARN' ? 'ALERTA' : 'EXCEDIDO'}</span>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderUnitHistory(unit) {
+  const tbody = document.getElementById('unit-history-tbody');
+  if (!tbody) return;
+  const cycles = [...unit.cycles].sort((a, b) => b.km - a.km);
+  tbody.innerHTML = cycles.map(c => `
+    <tr>
+      <td class="mono-val">${escapeHtml(c.date)}</td>
+      <td class="num-col">${Number(c.km || 0).toLocaleString('es-ES')}</td>
+      <td><span class="status-chip ${c.type === 'DT' ? 'chip-info' : c.type === 'AT' ? 'chip-warn' : 'chip-ok'}">${escapeHtml(c.type)}</span></td>
+      <td class="num-col">${formatNum(c.minDia)}</td>
+      <td class="num-col">${formatNum(c.avgDia)}</td>
+      <td class="num-col">${formatNum(c.minSd)}</td>
+      <td class="num-col">${formatNum(c.minQr)}</td>
+      <td>${escapeHtml(c.note || '--')}</td>
+    </tr>
+  `).join('');
+}
+
+/* TAB 3: CALENDARIO PREDICTIVO */
+function renderPredictiveCalendar() {
+  const kpiGrid = document.getElementById('calendar-kpi-grid');
+  const alertsGrid = document.getElementById('calendar-alerts-grid');
+  const tbody = document.getElementById('calendar-table-body');
+  if (!kpiGrid || !alertsGrid || !tbody) return;
+
+  const seriesFilter = (document.getElementById('cal-filter-series') || {}).value || `ALL`;
+  const statusFilter = (document.getElementById('cal-filter-status') || {}).value || `ALL`;
+  const search = ((document.getElementById('cal-search') || {}).value || ``).trim().toLowerCase();
+
+  const items = appState.units.map(u => ({ unit: u, an: computeUnitWearAnalytics(u) }));
+  items.sort((a, b) => a.an.kmToLathe - b.an.kmToLathe);
+
+  let critSoon = 0, warnSoon = 0, syncIm1 = 0, totalHorizon = 0;
+  items.forEach(item => {
+    if (item.an.kmToLathe <= 5000) critSoon++;
+    else if (item.an.kmToLathe <= 15000) warnSoon++;
+    if (Math.abs(item.an.kmToLathe - item.an.kmToIm1) <= 4500) syncIm1++;
+    totalHorizon += item.an.kmToLathe;
+  });
+  const avgHorizon = Math.round(totalHorizon / Math.max(1, items.length));
+
+  kpiGrid.innerHTML = `
+    <div class="metric-tile">
+      <span class="data-label">Intervención Inmediata (≤ 5k km)</span>
+      <span class="metric-value">${critSoon} Uds.</span>
+      <span class="metric-note is-crit">Prioridad máxima de foso</span>
+    </div>
+    <div class="metric-tile">
+      <span class="data-label">Ventana Planificación (≤ 15k km)</span>
+      <span class="metric-value">${warnSoon} Uds.</span>
+      <span class="metric-note is-warn">Candidatas a perfil económico</span>
+    </div>
+    <div class="metric-tile">
+      <span class="data-label">Sincronizables IM1 / IM2</span>
+      <span class="metric-value">${syncIm1} Uds.</span>
+      <span class="metric-note is-info">Ahorro de parada en taller</span>
+    </div>
+    <div class="metric-tile">
+      <span class="data-label">Horizonte Medio Flota</span>
+      <span class="metric-value">${avgHorizon.toLocaleString('es-ES')} km</span>
+      <span class="metric-note is-ok">Hasta próximo reperfilado</span>
+    </div>
+  `;
+
+  const urgentCards = items.filter(i => i.an.kmToLathe <= 15000).slice(0, 8);
+  if (!urgentCards.length) {
+    alertsGrid.innerHTML = `<p class="panel-subtitle">Ninguna composición requiere entrada a torno en los próximos 15.000 km.</p>`;
+  } else {
+    alertsGrid.innerHTML = urgentCards.map(item => {
+      const { unit, an } = item;
+      const isCrit = an.kmToLathe <= 5000;
+      const syncDelta = Math.abs(an.kmToLathe - an.kmToIm1);
+      const imNote = syncDelta <= 4500 ? `Sincronizar con IM1 (${an.nextIm1.toLocaleString('es-ES')} km)` : `Próx. IM1 en ${an.kmToIm1.toLocaleString('es-ES')} km`;
+      return `
+        <div class="pred-alert-card ${isCrit ? 'is-crit' : 'is-warn'}" data-select-unit="${escapeHtml(unit.id)}" data-target-tab="torno">
+          <div class="pred-alert-top">
+            <span class="pred-alert-unit">${escapeHtml(unit.id)} · ${escapeHtml(unit.comp)}</span>
+            <span class="status-chip ${isCrit ? 'chip-crit' : 'chip-warn'}">${an.kmToLathe.toLocaleString('es-ES')} km</span>
+          </div>
+          <div class="pred-alert-meta">
+            <span>Limitante: ${an.limitingParam}</span>
+            <span>Fecha est.: ${an.estDateStr}</span>
+            <span>Tasa: ${an.activeRate}</span>
+            <span>Días rest.: ${an.daysRemaining} d</span>
+          </div>
+          <span class="data-label im-sync-label">${imNote}</span>
+        </div>
+      `;
+    }).join('');
+  }
+
+  const filtered = items.filter(item => {
+    const isCrit = item.an.kmToLathe <= 5000;
+    const isWarn = !isCrit && item.an.kmToLathe <= 15000;
+    const st = isCrit ? `CRIT` : isWarn ? `WARN` : `OK`;
+    if (seriesFilter !== `ALL` && item.unit.series !== seriesFilter) return false;
+    if (statusFilter !== `ALL` && st !== statusFilter) return false;
+    if (search && !item.unit.id.toLowerCase().includes(search) && !item.unit.comp.toLowerCase().includes(search)) return false;
+    return true;
+  });
+
+  if (!filtered.length) {
+    tbody.innerHTML = `<tr><td colspan="10" class="sub-muted">Sin resultados para los filtros aplicados.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = filtered.map(item => {
+    const { unit, an } = item;
+    const r = SERIES_RULES[unit.series];
+    const isCrit = an.kmToLathe <= 5000;
+    const isWarn = !isCrit && an.kmToLathe <= 15000;
+    const chipCls = isCrit ? `chip-crit` : isWarn ? `chip-warn` : `chip-ok`;
+    const chipLbl = isCrit ? `CRÍTICO` : isWarn ? `ALERTA` : `NORMAL`;
+    return `
+      <tr data-select-unit="${escapeHtml(unit.id)}" data-target-tab="torno">
+        <td><strong>${escapeHtml(unit.id)}</strong> <span class="mono-val sub-muted">· ${escapeHtml(unit.comp)}</span><br><span class="data-label">${escapeHtml(r.label)}</span></td>
+        <td class="num-col">${unit.km.toLocaleString('es-ES')}</td>
+        <td class="num-col">${formatNum(an.stats.minDia)} mm</td>
+        <td class="num-col">${formatNum(an.stats.minSd)} mm</td>
+        <td>${an.limitingParam}</td>
+        <td class="num-col">${an.activeRate}</td>
+        <td class="num-col">${an.kmToLathe.toLocaleString('es-ES')} km</td>
+        <td class="num-col">${an.daysRemaining} d</td>
+        <td class="num-col">${an.estDateStr}</td>
+        <td><span class="status-chip ${chipCls}">${chipLbl}</span></td>
+      </tr>
+    `;
+  }).join('');
+}
+
+/* TAB 4: ANALÍTICA Y GRÁFICAS */
+function updateUnitKmPerDay(val) {
+  const unit = getActiveUnit();
+  const parsed = Number(val);
+  if (!unit || !Number.isFinite(parsed) || parsed < 40) return;
+  unit.kmPerDay = parsed;
+  renderAnalyticsTab();
+  persistState([unit.id]);
+}
+
+function renderAnalyticsTab() {
+  const unit = getActiveUnit();
+  const r = SERIES_RULES[unit.series];
+  const an = computeUnitWearAnalytics(unit);
+
+  const titleEl = document.getElementById('analytics-title');
+  const kmInput = document.getElementById('analytics-km-day');
+  const cardsEl = document.getElementById('wear-rate-cards');
+  if (titleEl) titleEl.textContent = `Motor Predictivo de Desgaste — Unidad ${unit.id} (${r.label})`;
+  if (kmInput) kmInput.value = unit.kmPerDay;
+
+  if (cardsEl) {
+    cardsEl.innerHTML = `
+      <div class="metric-tile">
+        <span class="data-label">Tasa Ø / 10k km</span>
+        <span class="metric-value">${formatNum(an.rateDia10k, 2)} mm</span>
+        <span class="metric-note is-info">Desgaste radial en banda</span>
+      </div>
+      <div class="metric-tile">
+        <span class="data-label">Tasa Sd / 10k km</span>
+        <span class="metric-value">${formatNum(an.rateSd10k, 2)} mm</span>
+        <span class="metric-note is-warn">Adelgazamiento de pestaña</span>
+      </div>
+      <div class="metric-tile">
+        <span class="data-label">Tasa qR / 10k km</span>
+        <span class="metric-value">${formatNum(an.rateQr10k, 2)} mm</span>
+        <span class="metric-note is-info">Verticalización de flanco</span>
+      </div>
+      <div class="metric-tile">
+        <span class="data-label">Tasa ΔØ / 10k km</span>
+        <span class="metric-value">${formatNum(an.rateDelta10k, 2)} mm</span>
+        <span class="metric-note is-ok">Deriva asimétrica eje/bogie</span>
+      </div>
+    `;
+  }
+
+  if (typeof Chart === 'undefined') return;
+  const c1 = getCssToken('--data-1');
+  const c2 = getCssToken('--data-2');
+  const c3 = getCssToken('--data-3');
+  const cErr = getCssToken('--error');
+  const cGrid = getCssToken('--outline-variant');
+  const cTick = getCssToken('--on-surface-variant');
+  const cSurf = getCssToken('--surface-container');
+
+  const cycles = [...unit.cycles].sort((a, b) => a.km - b.km);
+  const kmLabels = cycles.map(c => `${Math.round(c.km / 1000)}k`);
+
+  const commonOpts = {
+    responsive: true,
+    maintainAspectRatio: false,
+    plugins: {
+      legend: { labels: { color: cTick, font: { family: 'Geist Mono', size: 11 } } },
+      tooltip: { backgroundColor: cSurf, titleColor: getCssToken('--on-surface'), bodyColor: getCssToken('--on-surface'), borderColor: getCssToken('--outline'), borderWidth: 1 }
+    },
+    scales: {
+      x: { ticks: { color: cTick, font: { family: 'Geist Mono', size: 11 } }, grid: { color: cGrid } },
+      y: { ticks: { color: cTick, font: { family: 'Geist Mono', size: 11 } }, grid: { color: cGrid } }
+    }
+  };
+
+  const ctxDia = document.getElementById('chart-dia-evolution');
+  if (ctxDia) {
+    if (chartInstances.dia) chartInstances.dia.destroy();
+    chartInstances.dia = new Chart(ctxDia, {
+      type: `line`,
+      data: {
+        labels: kmLabels,
+        datasets: [
+          { label: `Ø Mínimo unidad (mm)`, data: cycles.map(c => c.minDia), borderColor: c1, backgroundColor: c1, tension: 0.25, borderWidth: 2.5 },
+          { label: `Ø Medio unidad (mm)`, data: cycles.map(c => c.avgDia), borderColor: c2, backgroundColor: c2, tension: 0.25, borderWidth: 2 },
+          { label: `Precaución 30% (${r.diaWarn} mm)`, data: cycles.map(() => r.diaWarn), borderColor: c3, borderDash: [5, 4], pointRadius: 0, borderWidth: 1.5 },
+          { label: `Fin de vida (${r.diaMin} mm)`, data: cycles.map(() => r.diaMin), borderColor: cErr, borderDash: [4, 4], pointRadius: 0, borderWidth: 1.5 }
+        ]
+      },
+      options: commonOpts
+    });
+  }
+
+  const ctxSdQr = document.getElementById('chart-sd-qr-evolution');
+  if (ctxSdQr) {
+    if (chartInstances.sdQr) chartInstances.sdQr.destroy();
+    chartInstances.sdQr = new Chart(ctxSdQr, {
+      type: `line`,
+      data: {
+        labels: kmLabels,
+        datasets: [
+          { label: `Sd Mín. (mm)`, data: cycles.map(c => c.minSd), borderColor: c3, backgroundColor: c3, tension: 0.25, borderWidth: 2.5, yAxisID: `y` },
+          { label: `qR Mín. (mm)`, data: cycles.map(c => c.minQr), borderColor: c1, backgroundColor: c1, tension: 0.25, borderWidth: 2.5, yAxisID: `y1` },
+          { label: `Lím. Sd (${r.sdMin} mm)`, data: cycles.map(() => r.sdMin), borderColor: cErr, borderDash: [4, 4], pointRadius: 0, borderWidth: 1.3, yAxisID: `y` }
+        ]
+      },
+      options: {
+        ...commonOpts,
+        scales: {
+          x: commonOpts.scales.x,
+          y: { ...commonOpts.scales.y, position: `left`, title: { display: true, text: `Sd (mm)`, color: cTick } },
+          y1: { ...commonOpts.scales.y, position: `right`, grid: { drawOnChartArea: false }, title: { display: true, text: `qR (mm)`, color: cTick } }
+        }
+      }
+    });
+  }
+
+  const ctxDisp = document.getElementById('chart-dia-dispersion');
+  if (ctxDisp) {
+    if (chartInstances.disp) chartInstances.disp.destroy();
+    const axles = [];
+    unit.cars.forEach(c => {
+      if (!c.suspended) c.bogies.forEach(b => b.axles.forEach(a => axles.push({ label: `${c.plate}-E${a.axleNum}`, R: a.R.dia, L: a.L.dia })));
+    });
+    chartInstances.disp = new Chart(ctxDisp, {
+      type: `bar`,
+      data: {
+        labels: axles.map(a => a.label),
+        datasets: [
+          { label: `Rueda Derecha [D] (mm)`, data: axles.map(a => a.R), backgroundColor: c1, borderRadius: 3 },
+          { label: `Rueda Izquierda [I] (mm)`, data: axles.map(a => a.L), backgroundColor: c2, borderRadius: 3 }
+        ]
+      },
+      options: {
+        ...commonOpts,
+        scales: {
+          ...commonOpts.scales,
+          y: { ...commonOpts.scales.y, suggestedMin: r.diaMin - 4, suggestedMax: r.diaNom + 2 }
+        }
+      }
+    });
+  }
+}
+
+/* TAB 5: INGESTIÓN INFOREAM */
+function cleanInforEamNumber(raw) {
+  let s = String(raw || '').trim();
+  s = s.replace(/,+$/g, '');
+  s = s.replace(',', '.');
+  const val = parseFloat(s);
+  return val;
+}
+
+function loadSampleInforEam() {
+  const eamSel = document.getElementById('eam-target-unit');
+  const unit = (eamSel && appState.units.find(u => u.id === eamSel.value)) || getActiveUnit();
+  if (!unit) return;
+  const r = SERIES_RULES[unit.series];
+  const wheels = getAllUnitWheels(unit);
+  const lines = [];
+
+  wheels.forEach(item => {
+    const eq = `${unit.id}-${item.car.plate}`;
+    const sideCode = item.wheel.side === `D` ? `RD` : `RI`;
+    const base = `${eq}\tRODADURA ${item.car.plate}\tINSP-ROD-01\tE${item.axle.axleNum}-${sideCode}\tEje ${item.axle.axleNum}\tRueda ${item.wheel.side}`;
+    const dStr = formatNum(round1(item.wheel.dia - 0.3));
+    const sdStr = `${formatNum(round1(item.wheel.sd - 0.1))},`;
+    const shStr = formatNum(round1(item.wheel.sh + 0.2));
+    const qrStr = formatNum(round1(item.wheel.qr - 0.1));
+
+    lines.push(`${base}\tM1\tDMRD\t${dStr}\tmm\t${r.diaMin}\t${r.diaNom}\t30/11/2026\tOK`);
+    lines.push(`${base}\tM2\tESPS\t${sdStr}\tmm\t${r.sdMin}\t${r.sdNom}\t30/11/2026\tOK`);
+    lines.push(`${base}\tM3\tALPS\t${shStr}\tmm\t${r.shMin}\t${r.shMax}\t30/11/2026\tOK`);
+    lines.push(`${base}\tM4\tQR\t${qrStr}\tmm\t${r.qrMin}\t13\t30/11/2026\tOK`);
+    if (item.wheel.side === `D`) {
+      lines.push(`${base}\tM5\tDSCI\t${formatNum(item.axle.dci)}\tmm\t${r.dciMin}\t${r.dciMax}\t30/11/2026\tOK`);
+    }
+  });
+
+  const ta = document.getElementById('eam-paste-area');
+  if (ta) ta.value = lines.join('\n');
+  parseInforEamText();
+}
+
+function clearInforEamInput() {
+  const ta = document.getElementById('eam-paste-area');
+  const sumBox = document.getElementById('eam-parse-summary');
+  const prevBlk = document.getElementById('eam-preview-block');
+  if (ta) ta.value = ``;
+  if (sumBox) sumBox.classList.add('is-hidden');
+  if (prevBlk) prevBlk.classList.remove('is-visible');
+  parsedEamCache = null;
+}
+
+function parseInforEamText() {
+  const ta = document.getElementById('eam-paste-area');
+  const eamSel = document.getElementById('eam-target-unit');
+  const kmInput = document.getElementById('eam-km-input');
+  const typeSel = document.getElementById('eam-type-input');
+  const sumBox = document.getElementById('eam-parse-summary');
+  const prevBlk = document.getElementById('eam-preview-block');
+  const tbody = document.getElementById('eam-preview-tbody');
+  const commitBtn = document.getElementById('btn-commit-eam');
+  if (!ta || !eamSel || !sumBox || !prevBlk || !tbody) return;
+
+  const unit = appState.units.find(u => u.id === eamSel.value) || getActiveUnit();
+  if (!unit) return;
+  const r = SERIES_RULES[unit.series];
+  const rawText = ta.value.trim();
+  if (!rawText) {
+    showToast(`Pega primero los datos tabulares de InforEAM o carga la muestra.`);
+    return;
+  }
+
+  const unitPlates = unit.cars.filter(c => !c.suspended).map(c => String(c.plate));
+  const lines = rawText.split(/\r?\n/).filter(l => l.trim().length > 0);
+  const mapByWheel = new Map();
+  const mapDciByAxle = new Map();
+  let cleanedAnomalies = 0;
+
+  lines.forEach(line => {
+    const cols = line.includes('\t') ? line.split('\t') : line.split('|');
+    if (cols.length < 6) return;
+    const fullText = cols.join(' ');
+    const aspectColIdx = cols.findIndex(c => /^\s*(DMRD|ESPS|ALPS|QR|DSCI)\s*$/i.test(c));
+    const aspectMatch = aspectColIdx >= 0 ? [null, cols[aspectColIdx].trim()] : fullText.match(/\b(DMRD|ESPS|ALPS|QR|DSCI)\b/i);
+    if (!aspectMatch) return;
+    const aspect = aspectMatch[1].toUpperCase();
+
+    const foundPlate = unitPlates.find(p => new RegExp(`\\b${p}\\b`).test((cols[0] || '') + ' ' + (cols[1] || '') + ' ' + fullText)) || '';
+    const axleMatch = fullText.match(/\bE(\d+)\b/i) || fullText.match(/Eje\s*(\d+)/i);
+    const axleNum = axleMatch ? parseInt(axleMatch[1], 10) : 1;
+    const isRight = /\b(RD|D)\b|Derecha/i.test((cols[3] || '') + ' ' + (cols[5] || '') + ' ' + fullText);
+    const side = isRight ? `D` : `I`;
+
+    let rawVal = (aspectColIdx >= 0 && cols[aspectColIdx + 1] !== undefined)
+      ? cols[aspectColIdx + 1]
+      : (cols[8] !== undefined ? cols[8] : cols[cols.length - 4]);
+    if (String(rawVal || '').match(/,\s*$/)) cleanedAnomalies++;
+    let numVal = cleanInforEamNumber(rawVal);
+    if (!Number.isFinite(numVal)) {
+      const mmIdx = cols.findIndex(c => /^\s*mm\s*$/i.test(c));
+      if (mmIdx > 0) {
+        rawVal = cols[mmIdx - 1];
+        if (String(rawVal || '').match(/,\s*$/)) cleanedAnomalies++;
+        numVal = cleanInforEamNumber(rawVal);
+      }
+    }
+    if (!Number.isFinite(numVal)) return;
+
+    if (aspect === `DSCI`) {
+      const dciVal = round1(numVal);
+      if (foundPlate) mapDciByAxle.set(`${foundPlate}_${axleNum}`, dciVal);
+      mapDciByAxle.set(`${axleNum}`, dciVal);
+    }
+
+    const keys = foundPlate ? [`${foundPlate}_${axleNum}_${side}`, `${axleNum}_${side}`] : [`${axleNum}_${side}`];
+    keys.forEach(k => {
+      if (!mapByWheel.has(k)) {
+        mapByWheel.set(k, { axleNum, side, dia: null, sd: null, sh: null, qr: null });
+      }
+      const rec = mapByWheel.get(k);
+      if (aspect === `DMRD`) rec.dia = round1(numVal);
+      else if (aspect === `ESPS`) rec.sd = round1(numVal);
+      else if (aspect === `ALPS`) rec.sh = round1(numVal);
+      else if (aspect === `QR`) rec.qr = round1(numVal);
+    });
+  });
+
+  const allWheels = getAllUnitWheels(unit);
+  const mappedRows = [];
+  const dciUpdates = new Map();
+  let warnings = 0;
+  let errors = 0;
+
+  const kmVal = parseInt(String((kmInput || {}).value || unit.km), 10);
+  const kmRegression = Number.isFinite(kmVal) && kmVal < unit.km;
+  if (kmRegression) warnings++;
+
+  const carLocalAxleIndex = new Map();
+  unit.cars.forEach(car => {
+    if (car.suspended) return;
+    let localNum = 1;
+    car.bogies.forEach(b => b.axles.forEach(a => {
+      carLocalAxleIndex.set(`${car.plate}_${a.axleNum}`, localNum++);
+    }));
+  });
+
+  allWheels.forEach(item => {
+    const plate = String(item.car.plate);
+    const localAxle = carLocalAxleIndex.get(`${plate}_${item.axle.axleNum}`) || item.axle.axleNum;
+    const rec =
+      mapByWheel.get(`${plate}_${item.axle.axleNum}_${item.wheel.side}`) ||
+      mapByWheel.get(`${plate}_${localAxle}_${item.wheel.side}`) ||
+      mapByWheel.get(`${item.axle.axleNum}_${item.wheel.side}`);
+
+    const dciIncoming =
+      mapDciByAxle.get(`${plate}_${item.axle.axleNum}`) ??
+      mapDciByAxle.get(`${plate}_${localAxle}`) ??
+      mapDciByAxle.get(`${item.axle.axleNum}`) ??
+      null;
+
+    if (!rec && dciIncoming === null) return;
+
+    const dia = rec && rec.dia !== null ? rec.dia : item.wheel.dia;
+    const sd = rec && rec.sd !== null ? rec.sd : item.wheel.sd;
+    const sh = rec && rec.sh !== null ? rec.sh : item.wheel.sh;
+    const qr = rec && rec.qr !== null ? rec.qr : item.wheel.qr;
+    const dci = dciIncoming !== null ? dciIncoming : item.axle.dci;
+    if (dciIncoming !== null) dciUpdates.set(item.axle, dciIncoming);
+
+    let note = `OK`;
+    let sev = `ok`;
+    if (sd > 45 || sh > 50 || qr > 25 || dia > r.diaNom + 20 || dia < r.diaMin - 40) {
+      note = `Error decimal incoherente`;
+      sev = `crit`;
+      errors++;
+    } else if (dci < r.dciMin || dci > r.dciMax) {
+      note = `DCI fuera de ${r.dciMin}–${r.dciMax}`;
+      sev = `crit`;
+      errors++;
+    } else if (dia > item.wheel.dia + 0.8 && (typeSel ? typeSel.value : `PV`) !== `DT`) {
+      note = `Regresión Ø (+${formatNum(dia - item.wheel.dia)} mm)`;
+      sev = `warn`;
+      warnings++;
+    } else if (kmRegression) {
+      note = `Km inferior al historial`;
+      sev = `warn`;
+    }
+    mappedRows.push({ item, dia, sd, sh, qr, dci, dciUpdated: dciIncoming !== null, note, sev });
+  });
+
+  parsedEamCache = {
+    unitId: unit.id,
+    mappedRows,
+    dciUpdates,
+    errors,
+    kmVal,
+    type: (typeSel ? typeSel.value : `PV`)
+  };
+
+  sumBox.classList.remove('is-hidden');
+  sumBox.className = `callout ${errors > 0 ? 'callout-crit' : warnings > 0 ? 'callout-warn' : 'callout-ok'}`;
+  const errHint = errors > 0 ? ` · Volcado bloqueado hasta corregir los errores físicos.` : ``;
+  sumBox.innerHTML = `<p class="callout-title">Analizadas ${lines.length} filas → ${mappedRows.length} ruedas mapeadas en unidad ${escapeHtml(unit.id)}</p><p class="callout-body">Anomalías de formato limpiadas: ${cleanedAnomalies} · Avisos anti-regresión: ${warnings} · Errores físicos: ${errors}${errHint}</p>`;
+
+  if (commitBtn) commitBtn.disabled = errors > 0 || !mappedRows.length;
+
+  if (mappedRows.length) {
+    prevBlk.classList.add('is-visible');
+    tbody.innerHTML = mappedRows.map(m => `
+      <tr>
+        <td>${escapeHtml(m.item.car.plate)}</td>
+        <td class="mono-val">Eje ${m.item.axle.axleNum}</td>
+        <td class="mono-val">[${escapeHtml(m.item.wheel.side)}]</td>
+        <td class="num-col">${formatNum(m.dia)}</td>
+        <td class="num-col">${formatNum(m.sd)}</td>
+        <td class="num-col">${formatNum(m.sh)}</td>
+        <td class="num-col">${formatNum(m.qr)}</td>
+        <td class="num-col">${formatNum(m.dci)}${m.dciUpdated ? ' *' : ''}</td>
+        <td><span class="status-chip ${m.sev === 'crit' ? 'chip-crit' : m.sev === 'warn' ? 'chip-warn' : 'chip-ok'}">${escapeHtml(m.note)}</span></td>
+      </tr>
+    `).join('');
+  } else {
+    prevBlk.classList.remove('is-visible');
+  }
+}
+
+function commitInforEamToUnit() {
+  if (!parsedEamCache || !parsedEamCache.mappedRows.length) return;
+  if (parsedEamCache.errors > 0) {
+    showToast(`Corrige los ${parsedEamCache.errors} errores físicos antes de volcar al gemelo digital.`);
+    return;
+  }
+  const unit = appState.units.find(u => u.id === parsedEamCache.unitId);
+  if (!unit) return;
+
+  if (Number.isFinite(parsedEamCache.kmVal) && parsedEamCache.kmVal >= unit.km) {
+    unit.km = parsedEamCache.kmVal;
+  }
+
+  parsedEamCache.mappedRows.forEach(m => {
+    m.item.wheel.dia = m.dia;
+    m.item.wheel.sd = m.sd;
+    m.item.wheel.sh = m.sh;
+    m.item.wheel.qr = m.qr;
+  });
+  if (parsedEamCache.dciUpdates && parsedEamCache.dciUpdates.size) {
+    parsedEamCache.dciUpdates.forEach((dciVal, axleObj) => {
+      axleObj.dci = dciVal;
+    });
+  }
+
+  const stats = computeRawWheelStats(unit.cars);
+  unit.cycles.push({
+    date: getTodayIso(),
+    km: unit.km,
+    type: parsedEamCache.type,
+    minDia: stats.minDia,
+    avgDia: stats.avgDia,
+    minSd: stats.minSd,
+    minQr: stats.minQr,
+    note: `Ingestión masiva InforEAM (${parsedEamCache.mappedRows.length} ruedas)`
+  });
+
+  appState.activeUnitId = unit.id;
+  populateUnitSelectors();
+  renderAllActiveViews();
+  persistState([unit.id]);
+  showToast(`Volcadas ${parsedEamCache.mappedRows.length} ruedas desde InforEAM en ${unit.id}.`);
+}
+
+/* TAB 6: SIMULADOR DE TORNO DE FOSO */
+function computeLathePlan(unit) {
+  const r = SERIES_RULES[unit.series];
+  const strategy = (document.getElementById('lathe-strategy') || {}).value || `AUTO`;
+  const scope = (document.getElementById('lathe-scope') || {}).value || `UNIT`;
+  const k = Math.max(4.0, Math.min(4.7, parseFloat((document.getElementById('lathe-k-factor') || {}).value) || 4.3));
+  const sdManualRaw = parseFloat(String((document.getElementById('lathe-sd-target') || {}).value || '').replace(',', '.'));
+
+  const allWheels = getAllUnitWheels(unit);
+  let targetWheels = allWheels;
+
+  let critBogieKey = null;
+  let worstDia = Infinity;
+  allWheels.forEach(w => {
+    if (w.wheel.dia < worstDia) {
+      worstDia = w.wheel.dia;
+      critBogieKey = `${w.car.plate}-${w.bogie.bogieNum}`;
+    }
+  });
+  if (scope === `BOGIE` && critBogieKey) {
+    targetWheels = allWheels.filter(w => `${w.car.plate}-${w.bogie.bogieNum}` === critBogieKey);
+  }
+
+  const minDiaInput = Math.min(...targetWheels.map(w => w.wheel.dia));
+  const useEcon = strategy === `ECONOMIC` || (strategy === `AUTO` && minDiaInput <= r.econTriggerDia);
+  let sdTarget = useEcon ? r.econSdMin : r.sdNom;
+  if (Number.isFinite(sdManualRaw) && sdManualRaw >= 24 && sdManualRaw <= 33) sdTarget = sdManualRaw;
+
+  let govPostDia = Infinity;
+  let govWheelLabel = ``;
+  const preCalc = targetWheels.map(item => {
+    const sdGain = Math.max(0.2, sdTarget - item.wheel.sd);
+    const minCutForProfile = round1(Math.max(1.2, sdGain * k));
+    const postDiaRaw = round1(item.wheel.dia - minCutForProfile);
+    if (postDiaRaw < govPostDia) {
+      govPostDia = postDiaRaw;
+      govWheelLabel = `${item.car.plate} · Eje ${item.axle.axleNum}[${item.wheel.side}]`;
+    }
+    return { item, minCutForProfile, postDiaRaw };
+  });
+
+  // Step 2: Match wheels within axle (<= maxDeltaAxle), bogie (<= maxDeltaBogie), car (<= maxDeltaCar) & unit (<= maxDeltaUnit)
+  const carMinPost = new Map();
+  const bogieMinPost = new Map();
+  const axleMinPost = new Map();
+  preCalc.forEach(p => {
+    const ck = `${p.item.car.plate}`;
+    const bk = `${p.item.car.plate}-${p.item.bogie.bogieNum}`;
+    const ak = `${p.item.axle.axleNum}`;
+    carMinPost.set(ck, Math.min(carMinPost.get(ck) ?? Infinity, p.postDiaRaw));
+    bogieMinPost.set(bk, Math.min(bogieMinPost.get(bk) ?? Infinity, p.postDiaRaw));
+    axleMinPost.set(ak, Math.min(axleMinPost.get(ak) ?? Infinity, p.postDiaRaw));
+  });
+
+  const rows = preCalc.map(p => {
+    const w = p.item.wheel;
+    const ck = `${p.item.car.plate}`;
+    const bk = `${p.item.car.plate}-${p.item.bogie.bogieNum}`;
+    const ak = `${p.item.axle.axleNum}`;
+    let finalPostDia = p.postDiaRaw;
+
+    const maxAboveAxle = (axleMinPost.get(ak) ?? p.postDiaRaw) + r.maxDeltaAxle * 0.85;
+    const maxAboveBogie = (bogieMinPost.get(bk) ?? p.postDiaRaw) + r.maxDeltaBogie * 0.85;
+    const maxAboveCar = (carMinPost.get(ck) ?? p.postDiaRaw) + r.maxDeltaCar * 0.85;
+    const maxAboveUnit = govPostDia + r.maxDeltaUnit * 0.85;
+
+    finalPostDia = Math.min(finalPostDia, maxAboveAxle, maxAboveBogie, maxAboveCar, maxAboveUnit);
+    finalPostDia = round1(finalPostDia);
+
+    const cutTotal = round1(w.dia - finalPostDia);
+    const margin = round1(finalPostDia - r.diaMin);
+    const dict = margin < 0 ? `BLOQUEADO (< Ø MÍN)` : cutTotal > 10 ? `DESBASTE ALTO` : `CONFORME`;
+
+    return {
+      carPlate: p.item.car.plate,
+      bogieLabel: p.item.bogie.label,
+      axleNum: p.item.axle.axleNum,
+      side: w.side,
+      wheel: w,
+      diaIn: w.dia,
+      sdIn: w.sd,
+      sdTarget,
+      cutTotal,
+      postDia: finalPostDia,
+      margin,
+      dict
+    };
+  });
+
+  let bogieCrossWarning = null;
+  if (scope === `BOGIE` && rows.length) {
+    const turnedKeys = new Set(rows.map(row => row.wheel.key));
+    const turnedCarPlate = rows[0].carPlate;
+    const simPostMap = new Map(rows.map(row => [row.wheel.key, row.postDia]));
+    const carDiasPost = [];
+    const unitDiasPost = [];
+    allWheels.forEach(item => {
+      const d = turnedKeys.has(item.wheel.key) ? simPostMap.get(item.wheel.key) : item.wheel.dia;
+      unitDiasPost.push(d);
+      if (item.car.plate === turnedCarPlate) carDiasPost.push(d);
+    });
+    const postCarDelta = round1(Math.max(...carDiasPost) - Math.min(...carDiasPost));
+    const postUnitDelta = round1(Math.max(...unitDiasPost) - Math.min(...unitDiasPost));
+    if (postCarDelta > r.maxDeltaCar || postUnitDelta > r.maxDeltaUnit) {
+      bogieCrossWarning = `Tornear solo el bogie crítico provocaría ΔØ coche ${formatNum(postCarDelta)} mm (lím. ${r.maxDeltaCar}) / ΔØ unidad ${formatNum(postUnitDelta)} mm (lím. ${r.maxDeltaUnit}). Se recomienda seleccionar "Composición completa".`;
+    }
+  }
+
+  const avgCut = round1(rows.reduce((s, row) => s + row.cutTotal, 0) / Math.max(1, rows.length));
+  const minPostDia = Math.min(...rows.map(row => row.postDia));
+  const savedMm = round1(Math.max(0, (r.sdNom - sdTarget) * k));
+
+  return { rows, scope, bogieCrossWarning, govPostDia: round1(govPostDia), govWheelLabel, useEcon, sdTarget, k, avgCut, minPostDia, savedMm };
+}
+
+function toggleLatheCommitBtn() {
+  const cb = document.getElementById('tcms-confirm-checkbox');
+  const btn = document.getElementById('btn-apply-lathe-dt');
+  const unit = getActiveUnit();
+  const plan = computeLathePlan(unit);
+  const r = SERIES_RULES[unit.series];
+  const blocked = plan.minPostDia < r.diaMin;
+  if (btn && cb) {
+    btn.disabled = !cb.checked || blocked;
+  }
+}
+
+function renderLatheSimulator() {
+  const unit = getActiveUnit();
+  const r = SERIES_RULES[unit.series];
+  const plan = computeLathePlan(unit);
+
+  const titleEl = document.getElementById('lathe-title');
+  const kpiEl = document.getElementById('lathe-kpi-grid');
+  const recEl = document.getElementById('lathe-recommendation-box');
+  const tbody = document.getElementById('lathe-table-body');
+  if (!kpiEl || !recEl || !tbody) return;
+
+  if (titleEl) titleEl.textContent = `Simulador de Torno de Foso — Unidad ${unit.id} (${r.label})`;
+
+  kpiEl.innerHTML = `
+    <div class="metric-tile">
+      <span class="data-label">Rueda Gobernante</span>
+      <span class="metric-value">${formatNum(plan.govPostDia)} mm</span>
+      <span class="metric-note is-info">${plan.govWheelLabel}</span>
+    </div>
+    <div class="metric-tile">
+      <span class="data-label">Perfil Consigna</span>
+      <span class="metric-value">Sd ${formatNum(plan.sdTarget)} mm</span>
+      <span class="metric-note ${plan.useEcon ? 'is-ok' : 'is-info'}">${plan.useEcon ? 'Perfil Económico Activo' : 'Perfil Nominal Estándar'}</span>
+    </div>
+    <div class="metric-tile">
+      <span class="data-label">Desbaste Medio (k=${formatNum(plan.k, 2)})</span>
+      <span class="metric-value">-${formatNum(plan.avgCut)} mm</span>
+      <span class="metric-note is-warn">Mín. post-torno: ${formatNum(plan.minPostDia)} mm</span>
+    </div>
+    <div class="metric-tile">
+      <span class="data-label">Ahorro de Acero</span>
+      <span class="metric-value">+${formatNum(plan.savedMm)} mm</span>
+      <span class="metric-note is-ok">${plan.useEcon ? 'Vida extra frente a perfil nominal' : 'Cambiar a Económico si Ø ≤ ' + r.econTriggerDia}</span>
+    </div>
+  `;
+
+  if (plan.minPostDia < r.diaMin) {
+    recEl.className = `callout callout-crit`;
+    recEl.innerHTML = `<p class="callout-title">Margen insuficiente para torneado — Programar cambio de eje montado / calzado de rueda</p><p class="callout-body">La rueda gobernante quedaría en ${formatNum(plan.minPostDia)} mm (&lt; ${r.diaMin} mm). Orden de reperfilado estándar bloqueada por límite absoluto de fin de vida.</p>`;
+  } else if (plan.bogieCrossWarning) {
+    recEl.className = `callout callout-warn`;
+    recEl.innerHTML = `<p class="callout-title">Atención: Descompensación ΔØ al tornear solo un bogie</p><p class="callout-body">${escapeHtml(plan.bogieCrossWarning)}</p>`;
+  } else if (plan.useEcon) {
+    recEl.className = `callout callout-ok`;
+    recEl.innerHTML = `<p class="callout-title">Recomendación: Mecanizar con Perfil Económico (Sd ${formatNum(plan.sdTarget)} mm)</p><p class="callout-body">Al operar en zona de precaución (≤ ${r.econTriggerDia} mm), este perfil ahorra ${formatNum(plan.savedMm)} mm de diámetro respecto al nominal (Sd ${formatNum(r.sdNom)} mm), prolongando un ciclo adicional de servicio.</p>`;
+  } else {
+    recEl.className = `callout callout-info`;
+    recEl.innerHTML = `<p class="callout-title">Mecanizado con Perfil Nominal (Sd ${formatNum(plan.sdTarget)} mm)</p><p class="callout-body">Espesor y diámetro suficientes para restaurar geometría nominal completa manteniendo margen amplio sobre ${r.diaMin} mm.</p>`;
+  }
+
+  tbody.innerHTML = plan.rows.map(row => {
+    const chipCls = row.margin < 0 ? `chip-crit` : row.cutTotal > 10 ? `chip-warn` : `chip-ok`;
+    return `
+      <tr>
+        <td>${row.carPlate} · ${row.bogieLabel}</td>
+        <td class="mono-val">Eje ${row.axleNum} [${row.side}]</td>
+        <td class="num-col">${formatNum(row.diaIn)} mm</td>
+        <td class="num-col">${formatNum(row.sdIn)} mm</td>
+        <td class="num-col">${formatNum(row.sdTarget)} mm</td>
+        <td class="num-col">-${formatNum(row.cutTotal)} mm</td>
+        <td class="num-col"><strong>${formatNum(row.postDia)} mm</strong></td>
+        <td class="num-col">${formatNum(row.margin)} mm</td>
+        <td><span class="status-chip ${chipCls}">${row.dict}</span></td>
+      </tr>
+    `;
+  }).join('');
+
+  toggleLatheCommitBtn();
+}
+
+function applyLatheSimulationAsDT() {
+  const cb = document.getElementById('tcms-confirm-checkbox');
+  if (!cb || !cb.checked) return;
+
+  const unit = getActiveUnit();
+  const r = SERIES_RULES[unit.series];
+  const plan = computeLathePlan(unit);
+  if (plan.minPostDia < r.diaMin) {
+    showToast(`Operación bloqueada: el diámetro resultante cae por debajo de ${r.diaMin} mm.`);
+    return;
+  }
+
+  const turnedWheelKeys = new Set();
+  plan.rows.forEach(row => {
+    row.wheel.dia = row.postDia;
+    row.wheel.sd = row.sdTarget;
+    row.wheel.sh = r.shNom;
+    row.wheel.qr = r.qrNom;
+    turnedWheelKeys.add(row.wheel.key);
+  });
+
+  let clearedFlats = 0;
+  if (Array.isArray(unit.flatIncidents) && unit.flatIncidents.length) {
+    const prevLen = unit.flatIncidents.length;
+    if (plan.scope === `UNIT`) {
+      unit.flatIncidents = [];
+    } else {
+      unit.flatIncidents = unit.flatIncidents.filter(inc => !inc.wheelKey || !turnedWheelKeys.has(inc.wheelKey));
+    }
+    clearedFlats = prevLen - unit.flatIncidents.length;
+  }
+
+  const stats = computeRawWheelStats(unit.cars);
+  const flatSuffix = clearedFlats > 0 ? ` · ${clearedFlats} plano(s) eliminados` : ``;
+  unit.cycles.push({
+    date: getTodayIso(),
+    km: unit.km,
+    type: `DT`,
+    minDia: stats.minDia,
+    avgDia: stats.avgDia,
+    minSd: stats.minSd,
+    minQr: stats.minQr,
+    note: `Salida de Torno (DT) · Sd ${formatNum(plan.sdTarget)} mm · TCMS recalibrado${flatSuffix}`
+  });
+
+  cb.checked = false;
+  toggleLatheCommitBtn();
+  renderAllActiveViews();
+  persistState([unit.id]);
+  showToast(`Salida de torno (DT) aplicada en ${unit.id} con recalibración TCMS confirmada${flatSuffix}.`);
+}
+
+/* STORAGE & GOOGLE SHEETS (APPS SCRIPT) PER-UNIT SYNC */
+function loadSavedSheetsConfig() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_SHEETS_CONFIG);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.webAppUrl && parsed.token) {
+        return {
+          webAppUrl: String(parsed.webAppUrl).trim(),
+          token: String(parsed.token).trim(),
+          autoSync: parsed.autoSync !== false
+        };
+      }
+    }
+  } catch (err) {
+    /* ignore corrupted config */
+  }
+  return null;
+}
+
+function saveSheetsConfigLocal(cfg) {
+  try {
+    if (cfg) localStorage.setItem(STORAGE_KEY_SHEETS_CONFIG, JSON.stringify(cfg));
+    else localStorage.removeItem(STORAGE_KEY_SHEETS_CONFIG);
+  } catch (err) {
+    /* ignore storage quota error */
+  }
+}
+
+function buildUnitSummaryRow(unit) {
+  const r = SERIES_RULES[unit.series];
+  const sum = evaluateUnitSummary(unit);
+  const an = sum.analytics;
+  return {
+    id: unit.id,
+    comp: unit.comp,
+    series: unit.series,
+    seriesLabel: r ? r.label : unit.series,
+    km: unit.km,
+    kmPerDay: unit.kmPerDay,
+    minDia: an.stats.minDia,
+    minSd: an.stats.minSd,
+    minQr: an.stats.minQr,
+    maxAxle: an.deltas.maxAxle,
+    maxBogie: an.deltas.maxBogie,
+    limitingParam: an.limitingParam,
+    kmToLathe: an.kmToLathe,
+    estDateStr: an.estDateStr,
+    status: sum.status
+  };
+}
+
+async function callSheetsApi(method, payloadObj = null) {
+  if (!sheetsConfig || !sheetsConfig.webAppUrl || !sheetsConfig.token) {
+    throw new Error('Configuración de Google Sheets incompleta');
+  }
+  const baseUrl = sheetsConfig.webAppUrl.trim();
+  let response;
+  if (method === 'GET') {
+    const sep = baseUrl.includes('?') ? '&' : '?';
+    const url = `${baseUrl}${sep}action=get_all&token=${encodeURIComponent(sheetsConfig.token)}&_ts=${Date.now()}`;
+    response = await fetch(url, { method: 'GET', redirect: 'follow' });
+  } else {
+    // text/plain evita CORS preflight (OPTIONS) con Google Apps Script Web Apps
+    response = await fetch(baseUrl, {
+      method: 'POST',
+      redirect: 'follow',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ ...payloadObj, token: sheetsConfig.token })
+    });
+  }
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}`);
+  }
+  const text = await response.text();
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch (err) {
+    throw new Error('Respuesta no válida del Apps Script (verifica que esté publicado para Cualquier persona)');
+  }
+  if (!json.ok) {
+    throw new Error(json.error || 'Error devuelto por Apps Script');
+  }
+  return json;
+}
+
+async function pullUnitsFromSheets(silent = false) {
+  if (!sheetsConfig || !sheetsConfig.webAppUrl || !sheetsConfig.token) {
+    if (!silent) showToast(`Configura primero la URL de Apps Script y el token secreto.`);
+    return false;
+  }
+  const btn = document.getElementById('btn-gs-pull');
+  try {
+    sheetsRuntime.syncing = true;
+    sheetsRuntime.syncError = null;
+    updateStorageStatusPill();
+    if (btn) { btn.disabled = true; btn.textContent = 'Descargando...'; }
+
+    const res = await callSheetsApi('GET');
+    const remoteUnits = Array.isArray(res.units) ? res.units : [];
+    sheetsRuntime.connected = true;
+    sheetsRuntime.lastRemoteCount = remoteUnits.length;
+    sheetsRuntime.lastSyncAt = new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+    if (remoteUnits.length > 0) {
+      const remoteMap = new Map();
+      remoteUnits.forEach(u => {
+        if (u && u.id && Array.isArray(u.cars)) {
+          remoteMap.set(u.id, {
+            id: u.id,
+            comp: u.comp,
+            series: u.series,
+            km: u.km,
+            kmPerDay: u.kmPerDay,
+            cars: u.cars,
+            cycles: Array.isArray(u.cycles) ? u.cycles : [],
+            flatIncidents: Array.isArray(u.flatIncidents) ? u.flatIncidents : []
+          });
+        }
+      });
+      if (remoteMap.size > 0) {
+        const merged = appState.units.map(localU => remoteMap.get(localU.id) || localU);
+        remoteMap.forEach((remoteU, id) => {
+          if (!merged.some(u => u.id === id)) merged.push(remoteU);
+        });
+        appState.units = merged;
+        saveFleetLocalOnly();
+        populateUnitSelectors();
+        renderAllActiveViews();
+      }
+      if (!silent) showToast(`Sincronizadas ${remoteMap.size} unidades desde Google Sheets.`);
+    } else if (!silent) {
+      showToast(`Conexión verificada. _DB_Unidades está vacía: pulsa "Subir Flota Local a Sheets".`);
+    }
+    return true;
+  } catch (err) {
+    sheetsRuntime.connected = false;
+    sheetsRuntime.syncError = err && err.message ? err.message : 'Error de red';
+    if (!silent) showToast(`Error Google Sheets: ${sheetsRuntime.syncError}`);
+    return false;
+  } finally {
+    sheetsRuntime.syncing = false;
+    if (btn) { btn.disabled = false; btn.textContent = 'Descargar desde Sheets'; }
+    updateStorageStatusPill();
+  }
+}
+
+async function pushUnitsToSheets(unitList, isFullBatch = false) {
+  if (!sheetsConfig || !sheetsConfig.webAppUrl || !sheetsConfig.token) return false;
+  if (!unitList || !unitList.length) return false;
+  try {
+    sheetsRuntime.syncing = true;
+    sheetsRuntime.syncError = null;
+    updateStorageStatusPill();
+
+    const summaries = unitList.map(u => buildUnitSummaryRow(u));
+    const res = await callSheetsApi('POST', {
+      action: isFullBatch ? 'save_all' : 'save_units',
+      units: unitList,
+      summaries
+    });
+    sheetsRuntime.connected = true;
+    sheetsRuntime.lastRemoteCount = Number.isFinite(res.totalUnits) ? res.totalUnits : Math.max(sheetsRuntime.lastRemoteCount, unitList.length);
+    sheetsRuntime.lastSyncAt = new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    return true;
+  } catch (err) {
+    sheetsRuntime.syncError = err && err.message ? err.message : 'Error al escribir en Sheets';
+    showToast(`Guardado local OK, pero falló Google Sheets: ${sheetsRuntime.syncError}`);
+    return false;
+  } finally {
+    sheetsRuntime.syncing = false;
+    updateStorageStatusPill();
+  }
+}
+
+async function pushAllUnitsToSheets() {
+  if (!sheetsConfig || !sheetsConfig.webAppUrl || !sheetsConfig.token) {
+    showToast(`Guarda primero la URL de Apps Script y tu token secreto.`);
+    return;
+  }
+  const btn = document.getElementById('btn-gs-push-all');
+  try {
+    if (btn) { btn.disabled = true; btn.textContent = `Subiendo ${appState.units.length} unidades...`; }
+    const ok = await pushUnitsToSheets(appState.units, true);
+    if (ok) {
+      showToast(`Flota completa (${appState.units.length} unidades) y Resumen_Flota actualizados en Google Sheets.`);
+    }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = `Subir Flota Local a Sheets (${appState.units.length} Uds.)`; }
+  }
+}
+
+function updateStorageStatusPill() {
+  const dot = document.getElementById('storage-dot');
+  const txt = document.getElementById('storage-status-text');
+  const head = document.getElementById('sheets-status-headline');
+  const desc = document.getElementById('sheets-status-desc');
+  const statusBox = document.getElementById('sheets-modal-status');
+  const hint = document.getElementById('gs-sync-hint');
+  const connPanel = document.getElementById('gs-connected-panel');
+  const lastSyncEl = document.getElementById('gs-last-sync');
+  const syncChip = document.getElementById('gs-sync-chip');
+
+  if (!dot || !txt) return;
+  dot.classList.remove('is-sheets', 'is-sync-warn', 'is-sync-err');
+
+  if (sheetsConfig && sheetsConfig.webAppUrl && sheetsConfig.token) {
+    if (connPanel) connPanel.classList.remove('is-hidden');
+    if (sheetsRuntime.syncing) {
+      dot.classList.add('is-sync-warn');
+      txt.textContent = `Sheets · Sincronizando...`;
+      if (syncChip) { syncChip.className = 'status-chip chip-warn'; syncChip.textContent = 'Sincronizando...'; }
+    } else if (sheetsRuntime.syncError) {
+      dot.classList.add('is-sync-err');
+      txt.textContent = `Sheets · Error sync`;
+      if (statusBox) statusBox.className = 'callout callout-crit';
+      if (head) head.textContent = `Error al conectar con Google Sheets`;
+      if (desc) desc.textContent = `${sheetsRuntime.syncError}. Tus cambios siguen guardados en localStorage.`;
+      if (syncChip) { syncChip.className = 'status-chip chip-crit'; syncChip.textContent = 'Error'; }
+      if (lastSyncEl) lastSyncEl.textContent = sheetsRuntime.lastSyncAt ? `Últ. OK: ${sheetsRuntime.lastSyncAt}` : 'Sin conexión verificada';
+    } else if (sheetsRuntime.connected) {
+      dot.classList.add('is-sheets');
+      txt.textContent = `Google Sheets · ${sheetsRuntime.lastRemoteCount} Uds.`;
+      if (statusBox) statusBox.className = 'callout callout-ok';
+      if (head) head.textContent = `Conectado a Google Sheets (Drive)`;
+      if (desc) desc.textContent = `Sincronización por fila activa (${sheetsConfig.autoSync ? 'automática al guardar' : 'solo manual'}). Respaldo instantáneo en localStorage.`;
+      if (hint) hint.textContent = sheetsRuntime.lastRemoteCount === 0
+        ? `La hoja _DB_Unidades aún no tiene registros JSON: pulsa "Subir Flota Local a Sheets" para inicializarla.`
+        : `Cada cambio en taller actualiza únicamente la fila de esa unidad en _DB_Unidades y refresca Resumen_Flota.`;
+      if (syncChip) { syncChip.className = 'status-chip chip-ok'; syncChip.textContent = `Drive: ${sheetsRuntime.lastRemoteCount} Uds.`; }
+      if (lastSyncEl) lastSyncEl.textContent = sheetsRuntime.lastSyncAt ? `Última sync: ${sheetsRuntime.lastSyncAt}` : 'Conectado';
+    } else {
+      dot.classList.add('is-sync-warn');
+      txt.textContent = `Sheets · Pendiente prueba`;
+      if (statusBox) statusBox.className = 'callout callout-warn';
+      if (head) head.textContent = `Configuración guardada — Verifica la conexión`;
+      if (desc) desc.textContent = `Pulsa "Descargar desde Sheets" o "Guardar y Probar Conexión" para validar tu Web App URL y token.`;
+      if (syncChip) { syncChip.className = 'status-chip chip-warn'; syncChip.textContent = 'Pendiente'; }
+      if (lastSyncEl) lastSyncEl.textContent = 'Sin verificar';
+    }
+  } else {
+    txt.textContent = `Offline / Local + JSON`;
+    if (statusBox) statusBox.className = 'callout callout-info';
+    if (head) head.textContent = `Modo Offline / Persistencia Local Activa`;
+    if (desc) desc.textContent = `Todos los cambios se guardan automáticamente en este navegador (localStorage) y pueden exportarse como copia JSON.`;
+    if (hint) hint.textContent = `Guarda primero la URL de tu Google Apps Script y tu token secreto para sincronizar con tu hoja de Drive.`;
+    if (connPanel) connPanel.classList.add('is-hidden');
+  }
+}
+
+function openSheetsModal() {
+  const modal = document.getElementById('sheets-modal');
+  if (!modal) return;
+  const urlEl = document.getElementById('gs-webapp-url');
+  const tokEl = document.getElementById('gs-secret-token');
+  const autoEl = document.getElementById('gs-auto-sync');
+  if (sheetsConfig) {
+    if (urlEl) urlEl.value = sheetsConfig.webAppUrl || '';
+    if (tokEl) tokEl.value = sheetsConfig.token || '';
+    if (autoEl) autoEl.checked = sheetsConfig.autoSync !== false;
+  } else {
+    if (urlEl) urlEl.value = DEFAULT_SHEETS_URL || '';
+    if (tokEl) tokEl.value = '';
+    if (autoEl) autoEl.checked = true;
+  }
+  updateStorageStatusPill();
+  modal.classList.add('is-open');
+}
+
+function closeSheetsModal() {
+  const modal = document.getElementById('sheets-modal');
+  if (modal) modal.classList.remove('is-open');
+}
+
+async function saveSheetsConfig(event) {
+  if (event) event.preventDefault();
+  const webAppUrl = String((document.getElementById('gs-webapp-url') || {}).value || '').trim();
+  const token = String((document.getElementById('gs-secret-token') || {}).value || '').trim();
+  const autoSync = Boolean((document.getElementById('gs-auto-sync') || {}).checked);
+  const btn = document.getElementById('btn-gs-save');
+
+  if (!webAppUrl || !token) {
+    showToast(`Introduce la URL del Web App de Apps Script y tu token secreto.`);
+    return;
+  }
+  if (!webAppUrl.startsWith('https://script.google.com/')) {
+    showToast(`La URL debe comenzar por https://script.google.com/macros/s/...`);
+    return;
+  }
+
+  sheetsConfig = { webAppUrl, token, autoSync };
+  saveSheetsConfigLocal(sheetsConfig);
+  if (btn) { btn.disabled = true; btn.textContent = 'Probando conexión...'; }
+  try {
+    await pullUnitsFromSheets(false);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Guardar y Probar Conexión'; }
+  }
+}
+
+function clearSheetsConfig() {
+  sheetsConfig = null;
+  sheetsRuntime.connected = false;
+  sheetsRuntime.lastRemoteCount = 0;
+  sheetsRuntime.lastSyncAt = null;
+  sheetsRuntime.syncError = null;
+  saveSheetsConfigLocal(null);
+  updateStorageStatusPill();
+  closeSheetsModal();
+  showToast(`Modo Offline / Local + JSON restablecido.`);
+}
+
+function exportJsonBackup() {
+  const cleanData = {
+    activeTab: appState.activeTab,
+    activeUnitId: appState.activeUnitId,
+    selectedWheelKey: appState.selectedWheelKey,
+    fleetSort: appState.fleetSort,
+    units: appState.units
+  };
+  const payload = JSON.stringify({ exportedAt: new Date().toISOString(), app: `SFM WheelTrack Pro`, data: cleanData }, null, 2);
+  const fname = `sfm_wheeltrack_backup_${getTodayIso()}.json`;
+
+  const blob = new Blob([payload], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fname;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  showToast(`Copia de seguridad exportada: ${fname}`);
+}
+
+function triggerImportJson() {
+  const inp = document.getElementById('json-file-input');
+  if (inp) inp.click();
+}
+
+function handleImportJsonFile(event) {
+  const file = event.target && event.target.files && event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function(ev) {
+    try {
+      const parsed = JSON.parse(String(ev.target.result || ''));
+      const incoming = parsed.data || parsed;
+      if (!incoming || !Array.isArray(incoming.units) || !incoming.units.length) {
+        showToast(`El archivo JSON no contiene una estructura válida de flota SFM.`);
+        return;
+      }
+      appState = {
+        activeTab: incoming.activeTab || appState.activeTab,
+        activeUnitId: incoming.activeUnitId || incoming.units[0].id,
+        selectedWheelKey: null,
+        fleetSort: incoming.fleetSort || appState.fleetSort,
+        units: incoming.units
+      };
+      populateUnitSelectors();
+      renderAllActiveViews();
+      updateStorageStatusPill();
+      persistState('ALL');
+      showToast(`Flota restaurada desde copia JSON (${appState.units.length} unidades).`);
+    } catch (err) {
+      showToast(`Error al leer el archivo JSON de respaldo.`);
+    }
+  };
+  reader.readAsText(file);
+  event.target.value = ``;
+}
+
+function handleResetFleetData(btn) {
+  if (!btn) return;
+  if (btn.dataset.armed !== 'true') {
+    btn.dataset.armed = 'true';
+    btn.textContent = `Confirmar Restauración`;
+    setTimeout(() => {
+      if (btn.dataset.armed === 'true') {
+        btn.dataset.armed = 'false';
+        btn.textContent = `Restaurar Flota`;
+      }
+    }, 4000);
+    return;
+  }
+  btn.dataset.armed = 'false';
+  btn.textContent = `Restaurar Flota`;
+  appState.units = buildInitialFleetUnits();
+  appState.activeUnitId = `8.106`;
+  appState.selectedWheelKey = null;
+  populateUnitSelectors();
+  renderAllActiveViews();
+  persistState('ALL');
+  showToast(`Flota restaurada a valores iniciales de referencia SFM (30 unidades).`);
+}
+
+function saveFleetLocalOnly() {
+  try {
+    const cleanData = {
+      activeTab: appState.activeTab,
+      activeUnitId: appState.activeUnitId,
+      selectedWheelKey: appState.selectedWheelKey,
+      fleetSort: appState.fleetSort,
+      units: appState.units
+    };
+    localStorage.setItem(STORAGE_KEY_FLEET, JSON.stringify(cleanData));
+  } catch (err) {
+    /* ignore localStorage quota error */
+  }
+}
+
+async function persistState(dirtyUnitIds = null) {
+  saveFleetLocalOnly();
+
+  if (!dirtyUnitIds || !sheetsConfig || !sheetsConfig.autoSync) return;
+  if (dirtyUnitIds === 'ALL') {
+    await pushUnitsToSheets(appState.units, true);
+    return;
+  }
+  const ids = Array.isArray(dirtyUnitIds) ? dirtyUnitIds : [dirtyUnitIds];
+  const dirtyUnits = ids
+    .map(uid => appState.units.find(u => u.id === uid))
+    .filter(Boolean);
+  if (dirtyUnits.length) {
+    await pushUnitsToSheets(dirtyUnits, false);
+  }
+}
+
+function showToast(msg) {
+  const el = document.getElementById('toast-banner');
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.add('is-visible');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.classList.remove('is-visible'); }, 3600);
+}
+
+function bindDelegatedEvents() {
+  document.addEventListener('click', (e) => {
+    const wheelBtn = e.target.closest('[data-wheel-key]');
+    if (wheelBtn) {
+      selectWheel(wheelBtn.dataset.wheelKey);
+      return;
+    }
+    const unitTrigger = e.target.closest('[data-select-unit]');
+    if (unitTrigger) {
+      selectUnit(unitTrigger.dataset.selectUnit, unitTrigger.dataset.targetTab || undefined);
+      return;
+    }
+    const removeFlatBtn = e.target.closest('[data-remove-flat]');
+    if (removeFlatBtn) {
+      removeFlatIncident(removeFlatBtn.dataset.removeFlat);
+      return;
+    }
+    const modal = document.getElementById('sheets-modal');
+    if (modal && e.target === modal) {
+      closeSheetsModal();
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      const modal = document.getElementById('sheets-modal');
+      if (modal && modal.classList.contains('is-open')) {
+        closeSheetsModal();
+      }
+    }
+  });
+}
+
+function renderAllActiveViews() {
+  const unit = getActiveUnit();
+  if (appState.activeTab === `flota`) {
+    renderFleetKPIs();
+    renderFleetTable();
+    populateFlatWheelSelect();
+  } else if (appState.activeTab === `unidad`) {
+    renderUnitKPIs(unit);
+    renderHorizontalTrainSchematic(unit);
+    loadSelectedWheelIntoInspector();
+    renderDeltaMatrix(unit);
+    renderUnitHistory(unit);
+  } else if (appState.activeTab === `calendario`) {
+    renderPredictiveCalendar();
+  } else if (appState.activeTab === `analitica`) {
+    renderAnalyticsTab();
+  } else if (appState.activeTab === `torno`) {
+    renderLatheSimulator();
+  }
+}
+
+async function initApp() {
+  if (!appState.units || !appState.units.length) {
+    appState.units = buildInitialFleetUnits();
+  }
+
+  try {
+    const rawSaved = localStorage.getItem(STORAGE_KEY_FLEET);
+    if (rawSaved) {
+      const saved = JSON.parse(rawSaved);
+      if (saved && Array.isArray(saved.units) && saved.units.length) {
+        appState = {
+          activeTab: saved.activeTab || 'flota',
+          activeUnitId: saved.activeUnitId || saved.units[0].id,
+          selectedWheelKey: saved.selectedWheelKey || null,
+          fleetSort: saved.fleetSort || { key: 'status', dir: 'asc' },
+          units: saved.units
+        };
+      }
+    }
+  } catch (err) {
+    /* keep default fleet */
+  }
+
+  sheetsConfig = loadSavedSheetsConfig();
+
+  bindDelegatedEvents();
+  populateUnitSelectors();
+  updateStorageStatusPill();
+
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    const active = btn.dataset.tab === appState.activeTab;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-selected', active ? 'true' : 'false');
+  });
+  document.querySelectorAll('.tab-view').forEach(sec => {
+    sec.classList.toggle('is-active', sec.id === `view-${appState.activeTab}`);
+  });
+
+  renderAllActiveViews();
+
+  if (sheetsConfig) {
+    await pullUnitsFromSheets(true);
+  }
+}
+
+appState.units = buildInitialFleetUnits();
+document.addEventListener('DOMContentLoaded', initApp);
+</script>
+</body>
+</html>
