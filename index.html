@@ -8,6 +8,7 @@
 <title>SFM WheelTrack Pro — Gestión de Rodadura Ferroviaria</title>
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.5.1/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
 :root {
   color-scheme: dark;
@@ -1149,11 +1150,13 @@ table.data-table .num-col {
     <div class="panel">
       <div class="panel-header">
         <div>
-          <h2 class="section-title">Ingestión Tabular InforEAM (Copiar y Pegar Ctrl + V)</h2>
-          <p class="panel-subtitle">Mapeo inteligente de las 14 columnas de InforEAM (ALPS, ESPS, QR, DMRD, DSCI) con limpieza automática de dobles comas (ej. 29,1,) y validación anti-regresión.</p>
+          <h2 class="section-title">Ingestión InforEAM (Excel .xlsx o Copiar y Pegar Ctrl + V)</h2>
+          <p class="panel-subtitle">Compatible con la plantilla real de InforEAM (16 columnas con OT/Inspector o 14 columnas; códigos <code>Equipo</code> + <code>Ficha inspección</code> M1/N1/N2/M2/R1/R2/A/C y aspectos ALPS, ESPS, QR, DMRD, DSCI, CDDF).</p>
         </div>
         <div class="action-row">
-          <button type="button" class="btn" onclick="loadSampleInforEam()">Cargar Muestra Real S.8100 (Plantilla InforEAM)</button>
+          <button type="button" class="btn btn-primary" onclick="triggerImportEamExcel()">Importar Excel (.xlsx / .csv)</button>
+          <input type="file" id="eam-excel-input" accept=".xlsx,.xls,.csv,.tsv,.txt" class="hidden-input" onchange="handleImportEamExcelFile(event)">
+          <button type="button" class="btn" onclick="loadSampleInforEam()">Cargar Muestra Real InforEAM</button>
           <button type="button" class="btn" onclick="clearInforEamInput()">Limpiar Área</button>
         </div>
       </div>
@@ -1176,12 +1179,19 @@ table.data-table .num-col {
             <option value="DT">Después de Torno (DT)</option>
           </select>
         </div>
+        <div class="field-group">
+          <label class="field-label" for="eam-side-order">Orden par de ruedas (Equipo)</label>
+          <select id="eam-side-order" class="select-control" onchange="if (document.getElementById('eam-paste-area').value.trim()) parseInforEamText()">
+            <option value="DI">1ª Impar → [D] · 2ª Par → [I]</option>
+            <option value="ID">1ª Impar → [I] · 2ª Par → [D]</option>
+          </select>
+        </div>
         <button type="button" class="btn btn-primary" onclick="parseInforEamText()">Analizar y Validar Bloque</button>
       </div>
 
       <div class="field-group">
-        <label class="field-label" for="eam-paste-area">Pegar aquí filas exportadas de InforEAM (14 columnas separadas por tabulador o barra vertical)</label>
-        <textarea id="eam-paste-area" class="textarea-control" placeholder="Pega aquí las celdas de InforEAM (Equipo | Descripción | Ficha inspección | Punto | ... | Aspecto [ALPS/ESPS/QR/DMRD/DSCI] | ... | Valor medido | UDM | Mínimo | Máximo | Fecha)..."></textarea>
+        <label class="field-label" for="eam-paste-area">Pegar aquí filas copiadas de Excel / InforEAM (16 o 14 columnas, con o sin fila de cabeceras)</label>
+        <textarea id="eam-paste-area" class="textarea-control" placeholder="Copia directamente desde Plantilla ruedas infoream.xlsx (OT | Equipo | Descripción equipo | Ficha inspección | Punto | ... | Aspecto [ALPS/ESPS/QR/DMRD/DSCI/CDDF] | Descripción aspecto | Valor medido | UDM | Mínimo | Máximo | Fecha inspección | Inspector) o pulsa 'Importar Excel (.xlsx / .csv)'..."></textarea>
       </div>
 
       <div id="eam-parse-summary" class="callout callout-info is-hidden"></div>
@@ -1198,6 +1208,7 @@ table.data-table .num-col {
                 <th>Coche</th>
                 <th>Eje</th>
                 <th>Rueda</th>
+                <th>Equipo EAM</th>
                 <th class="num-col">Ø (mm)</th>
                 <th class="num-col">Sd (mm)</th>
                 <th class="num-col">Sh (mm)</th>
@@ -3114,11 +3125,152 @@ function renderAnalyticsTab() {
 
 /* TAB 5: INGESTIÓN INFOREAM */
 function cleanInforEamNumber(raw) {
-  let s = String(raw || '').trim();
+  let s = String(raw ?? '').trim();
+  if (!s || s === '-' || s === '--') return NaN;
   s = s.replace(/,+$/g, '');
-  s = s.replace(',', '.');
+  // Si trae punto de miles y coma decimal (ej. 1.234,5) -> 1234.5
+  if (s.includes('.') && s.includes(',')) {
+    s = s.replace(/\./g, '').replace(',', '.');
+  } else {
+    s = s.replace(',', '.');
+  }
   const val = parseFloat(s);
-  return val;
+  return Number.isFinite(val) ? val : NaN;
+}
+
+function normalizeHeaderKey(raw) {
+  return String(raw ?? '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
+function parseInforEamDateToIso(raw) {
+  const s = String(raw ?? '').trim();
+  if (!s) return null;
+  // YYYY-MM-DD
+  let m = s.match(/(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})/);
+  if (m) {
+    const y = parseInt(m[1], 10);
+    const mo = parseInt(m[2], 10);
+    const d = parseInt(m[3], 10);
+    if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
+      return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    }
+  }
+  // DD/MM/YYYY o D/M/YY (formato España InforEAM)
+  m = s.match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})/);
+  if (m) {
+    let d = parseInt(m[1], 10);
+    let mo = parseInt(m[2], 10);
+    let y = parseInt(m[3], 10);
+    if (y < 100) y += 2000;
+    if (mo > 12 && d <= 12) { const tmp = d; d = mo; mo = tmp; }
+    if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
+      return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    }
+  }
+  return null;
+}
+
+function extractCarRoleFromCode(codeStr) {
+  const s = String(codeStr || '').toUpperCase();
+  const m = s.match(/\b(M1|M2|N1|N2|R1|R2)\b/);
+  if (m) return m[1];
+  const mTram = s.match(/COCHE\s*([ABC])\b/);
+  if (mTram) return mTram[1];
+  return '';
+}
+
+function extractCarRoleFromFicha(fichaStr) {
+  const s = String(fichaStr || '').trim().toUpperCase();
+  if (!s) return '';
+  const mEnd = s.match(/[.\-_\s](M1|M2|N1|N2|R1|R2|A|B|C)$/);
+  if (mEnd) return mEnd[1];
+  const mAny = s.match(/\b(M1|M2|N1|N2|R1|R2)\b/);
+  if (mAny) return mAny[1];
+  return '';
+}
+
+function extractTrailingInt(equipoCode) {
+  const m = String(equipoCode || '').trim().match(/(\d+)\s*$/);
+  return m ? parseInt(m[1], 10) : Number.MAX_SAFE_INTEGER;
+}
+
+function splitEamRow(line) {
+  if (line.includes('\t')) return line.split('\t');
+  if (line.includes('|')) {
+    const raw = line.split('|');
+    if (raw.length > 2 && raw[0].trim() === '' && raw[raw.length - 1].trim() === '') {
+      return raw.slice(1, -1);
+    }
+    return raw;
+  }
+  if (line.includes(';')) return line.split(';');
+  return line.split(',');
+}
+
+function triggerImportEamExcel() {
+  const inp = document.getElementById('eam-excel-input');
+  if (inp) inp.click();
+}
+
+function handleImportEamExcelFile(event) {
+  const file = event.target && event.target.files && event.target.files[0];
+  if (!file) return;
+  const ta = document.getElementById('eam-paste-area');
+  const fname = (file.name || '').toLowerCase();
+
+  if (fname.endsWith('.csv') || fname.endsWith('.tsv') || fname.endsWith('.txt')) {
+    const reader = new FileReader();
+    reader.onload = function(ev) {
+      if (ta) ta.value = String(ev.target.result || '');
+      parseInforEamText();
+      showToast(`Archivo cargado: ${file.name}`);
+    };
+    reader.readAsText(file, 'UTF-8');
+    event.target.value = '';
+    return;
+  }
+
+  if (typeof XLSX === 'undefined') {
+    showToast(`Sin conexión a SheetJS: abre el Excel, selecciona todas las filas (Ctrl+A, Ctrl+C) y pégalas en el cuadro.`);
+    event.target.value = '';
+    return;
+  }
+
+  const reader = new FileReader();
+  reader.onload = function(ev) {
+    try {
+      const data = new Uint8Array(ev.target.result);
+      const wb = XLSX.read(data, { type: 'array', cellDates: true });
+      const sheetName = wb.SheetNames[0];
+      const ws = wb.Sheets[sheetName];
+      const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' });
+      const tsvLines = rows
+        .filter(r => Array.isArray(r) && r.some(cell => String(cell ?? '').trim() !== ''))
+        .map(r => r.map(cell => {
+          if (cell instanceof Date && !isNaN(cell.getTime())) {
+            const d = String(cell.getDate()).padStart(2, '0');
+            const m = String(cell.getMonth() + 1).padStart(2, '0');
+            const y = cell.getFullYear();
+            const hh = String(cell.getHours()).padStart(2, '0');
+            const mm = String(cell.getMinutes()).padStart(2, '0');
+            return `${d}/${m}/${y} ${hh}:${mm}`;
+          }
+          return String(cell ?? '').replace(/\r?\n/g, ' ').replace(/\t/g, ' ').trim();
+        }).join('\t'));
+
+      if (ta) ta.value = tsvLines.join('\n');
+      parseInforEamText();
+      showToast(`Excel InforEAM importado (${Math.max(0, tsvLines.length - 1)} filas): ${file.name}`);
+    } catch (err) {
+      showToast(`No se pudo leer el archivo Excel. Prueba a copiar y pegar las celdas con Ctrl+C / Ctrl+V.`);
+    }
+  };
+  reader.readAsArrayBuffer(file);
+  event.target.value = '';
 }
 
 function loadSampleInforEam() {
@@ -3126,34 +3278,51 @@ function loadSampleInforEam() {
   const unit = (eamSel && appState.units.find(u => u.id === eamSel.value)) || getActiveUnit();
   if (!unit) return;
   const r = SERIES_RULES[unit.series];
-  const wheels = getAllUnitWheels(unit);
-  const lines = [];
-
+  const seriesNum = unit.series.split('_')[0];
   const todayParts = getTodayIso().split('-');
-  const todayEs = `${todayParts[2]}/${todayParts[1]}/${todayParts[0]}`;
+  const todayEs = `${todayParts[2]}/${todayParts[1]}/${todayParts[0]} 12:30`;
 
-  wheels.forEach((item, idx) => {
-    const eq = `${unit.id}-${item.car.plate}`;
-    const sideCode = item.wheel.side === `D` ? `RD` : `RI`;
-    const base = `${eq}\tRODADURA ${item.car.plate}\tINSP-ROD-01\tE${item.axle.axleNum}-${sideCode}\tEje ${item.axle.axleNum}\tRueda ${item.wheel.side}`;
-    const refDia = isNum(item.wheel.dia) ? item.wheel.dia - 0.3 : (r.diaNom - 14.0 - (idx % 3) * 0.2);
-    const refSd = isNum(item.wheel.sd) ? item.wheel.sd - 0.1 : (r.sdNom - 1.8);
-    const refSh = isNum(item.wheel.sh) ? item.wheel.sh + 0.2 : (r.shNom + 1.2);
-    const refQr = isNum(item.wheel.qr) ? item.wheel.qr - 0.1 : (r.qrNom - 0.8);
-    const refDci = isNum(item.axle.dci) ? item.axle.dci : r.dciNom;
+  const lines = [
+    `OT\tEquipo\tDescripción equipo\tFicha inspección\tPunto\tDescripción punto\tTipo punto\tDescripción tipo punto\tAspecto\tDescripción aspecto\tValor medido\tUDM\tMínimo\tMáximo\tFecha inspección\tInspector`
+  ];
 
-    const dStr = formatNum(round1(refDia));
-    const sdStr = `${formatNum(round1(refSd))},`;
-    const shStr = formatNum(round1(refSh));
-    const qrStr = formatNum(round1(refQr));
+  let wheelSeq = 345;
+  let axleSeq = 173;
+  const activeCars = unit.cars.filter(c => !c.suspended);
 
-    lines.push(`${base}\tM1\tDMRD\t${dStr}\tmm\t${r.diaMin}\t${r.diaNom}\t${todayEs}\tOK`);
-    lines.push(`${base}\tM2\tESPS\t${sdStr}\tmm\t${r.sdMin}\t${r.sdNom}\t${todayEs}\tOK`);
-    lines.push(`${base}\tM3\tALPS\t${shStr}\tmm\t${r.shMin}\t${r.shMax}\t${todayEs}\tOK`);
-    lines.push(`${base}\tM4\tQR\t${qrStr}\tmm\t${r.qrMin}\t13\t${todayEs}\tOK`);
-    if (item.wheel.side === `D`) {
-      lines.push(`${base}\tM5\tDSCI\t${formatNum(round1(refDci))}\tmm\t${r.dciMin}\t${r.dciMax}\t${todayEs}\tOK`);
-    }
+  activeCars.forEach((car) => {
+    const role = extractCarRoleFromCode(car.code) || car.plate;
+    const ficha = `FIN.${seriesNum}.228.00.${role}`;
+    const carWheels = [];
+    const carAxles = [];
+    car.bogies.forEach(b => {
+      b.axles.forEach(a => {
+        const axEq = `${seriesNum}.01.202.01.${String(axleSeq++).padStart(5, '0')}`;
+        const w1Eq = `${seriesNum}.01.228.${String(wheelSeq++).padStart(5, '0')}`;
+        const w2Eq = `${seriesNum}.01.228.${String(wheelSeq++).padStart(5, '0')}`;
+        carAxles.push({ eq: axEq, axle: a });
+        carWheels.push({ eq: w1Eq, wheel: a.R });
+        carWheels.push({ eq: w2Eq, wheel: a.L });
+      });
+    });
+
+    carWheels.forEach((wObj, idx) => {
+      const shVal = isNum(wObj.wheel.sh) ? wObj.wheel.sh + 0.1 : r.shNom + 1.1 + (idx % 3) * 0.2;
+      const qrVal = isNum(wObj.wheel.qr) ? wObj.wheel.qr - 0.1 : r.qrNom - 0.5;
+      const sdVal = isNum(wObj.wheel.sd) ? wObj.wheel.sd - 0.1 : r.sdNom - 1.7;
+      const dVal = isNum(wObj.wheel.dia) ? wObj.wheel.dia - 0.3 : r.diaNom - 14.0 - Math.floor(idx / 4) * 1.2 - (idx % 2) * 0.3;
+
+      lines.push(`353415\t${wObj.eq}\tRUEDA\t${ficha}\t1\tAltura de Pestaña (Sh)\tMED\tMedida\tALPS\tAltura de pestaña\t${formatNum(round1(shVal))}\tMM\t${r.shMin}\t${r.shMax}\t${todayEs}\tTécnico SFM`);
+      lines.push(`353415\t${wObj.eq}\tRUEDA\t${ficha}\t3\tFactor Qr\tMED\tMedida\tQR\tQR\t${formatNum(round1(qrVal))}\t\t${r.qrMin}\t\t${todayEs}\tTécnico SFM`);
+      lines.push(`353415\t${wObj.eq}\tRUEDA\t${ficha}\t5\tCodigo de Defecto\tCOD\tCódigo\tCDDF\tCódigo Defecto\t-\t\t\t\t${todayEs}\tTécnico SFM`);
+      lines.push(`353415\t${wObj.eq}\tRUEDA\t${ficha}\t2\tEspesor de Pestaña (Sd)\tMED\tMedida\tESPS\tEspesor de pestaña\t${formatNum(round1(sdVal))},\tMM\t${r.sdMin}\t${r.sdNom}\t${todayEs}\tTécnico SFM`);
+      lines.push(`353415\t${wObj.eq}\tRUEDA\t${ficha}\t4\tDiametro de Rueda\tMED\tMedida\tDMRD\tDiámetro de rueda\t${formatNum(round1(dVal))}\tMM\t${r.diaMin}\t${r.diaNom}\t${todayEs}\tTécnico SFM`);
+    });
+
+    carAxles.forEach(aObj => {
+      const dciVal = isNum(aObj.axle.dci) ? aObj.axle.dci : r.dciNom - 0.8;
+      lines.push(`353415\t${aObj.eq}\tEJE MOTOR\t${ficha}\t1\tDistancia Entre Caras Internas\tMED\tMedida\tDSCI\tDistancia entre caras internas\t${formatNum(round1(dciVal))}\tMM\t${r.dciMin}\t${r.dciMax}\t${todayEs}\tTécnico SFM`);
+    });
   });
 
   const ta = document.getElementById('eam-paste-area');
@@ -3176,6 +3345,7 @@ function parseInforEamText() {
   const eamSel = document.getElementById('eam-target-unit');
   const kmInput = document.getElementById('eam-km-input');
   const typeSel = document.getElementById('eam-type-input');
+  const sideOrderSel = document.getElementById('eam-side-order');
   const sumBox = document.getElementById('eam-parse-summary');
   const prevBlk = document.getElementById('eam-preview-block');
   const tbody = document.getElementById('eam-preview-tbody');
@@ -3185,67 +3355,188 @@ function parseInforEamText() {
   const unit = appState.units.find(u => u.id === eamSel.value) || getActiveUnit();
   if (!unit) return;
   const r = SERIES_RULES[unit.series];
+  const sideOrder = (sideOrderSel && sideOrderSel.value) || 'DI';
   const rawText = ta.value.trim();
   if (!rawText) {
-    showToast(`Pega primero los datos tabulares de InforEAM o carga la muestra.`);
+    showToast(`Pega primero las filas de InforEAM o importa el Excel (.xlsx).`);
     return;
   }
 
-  const unitPlates = unit.cars.filter(c => !c.suspended).map(c => String(c.plate));
-  const lines = rawText.split(/\r?\n/).filter(l => l.trim().length > 0);
-  const mapByWheel = new Map();
-  const mapDciByAxle = new Map();
-  let cleanedAnomalies = 0;
+  const rawLines = rawText.split(/\r?\n/).filter(l => l.trim().length > 0);
+  if (!rawLines.length) return;
 
-  lines.forEach(line => {
-    const cols = line.includes('\t') ? line.split('\t') : line.split('|');
-    if (cols.length < 6) return;
-    const fullText = cols.join(' ');
-    const aspectColIdx = cols.findIndex(c => /^\s*(DMRD|ESPS|ALPS|QR|DSCI)\s*$/i.test(c));
-    const aspectMatch = aspectColIdx >= 0 ? [null, cols[aspectColIdx].trim()] : fullText.match(/\b(DMRD|ESPS|ALPS|QR|DSCI)\b/i);
-    if (!aspectMatch) return;
-    const aspect = aspectMatch[1].toUpperCase();
+  // 1. Detección automática de fila de cabecera (16 cols con OT/Inspector, 14 cols, o sin cabecera)
+  let headerMap = null;
+  let dataStartIdx = 0;
+  const firstCols = splitEamRow(rawLines[0]).map(normalizeHeaderKey);
+  if (firstCols.some(c => c === 'aspecto' || c === 'valor medido' || c === 'ficha inspeccion' || c === 'equipo')) {
+    headerMap = {
+      ot: firstCols.findIndex(c => c === 'ot' || c === 'orden' || c === 'orden trabajo'),
+      equipo: firstCols.findIndex(c => c === 'equipo'),
+      descEquipo: firstCols.findIndex(c => c.includes('descripcion equipo')),
+      ficha: firstCols.findIndex(c => c.includes('ficha')),
+      aspecto: firstCols.findIndex(c => c === 'aspecto'),
+      valor: firstCols.findIndex(c => c.includes('valor medido') || c === 'valor'),
+      udm: firstCols.findIndex(c => c === 'udm'),
+      fecha: firstCols.findIndex(c => c.includes('fecha')),
+      inspector: firstCols.findIndex(c => c.includes('inspector'))
+    };
+    dataStartIdx = 1;
+    // Saltar línea separadora markdown (| --- | --- |) si se pega una tabla markdown
+    if (rawLines.length > 1 && /^[\s|\-:]+$/.test(rawLines[1])) dataStartIdx = 2;
+  }
 
-    const foundPlate = unitPlates.find(p => new RegExp(`\\b${p}\\b`).test((cols[0] || '') + ' ' + (cols[1] || '') + ' ' + fullText)) || '';
-    const axleMatch = fullText.match(/\bE(\d+)\b/i) || fullText.match(/Eje\s*(\d+)/i);
-    const axleNum = axleMatch ? parseInt(axleMatch[1], 10) : 1;
-    const isRight = /\b(RD|D)\b|Derecha/i.test((cols[3] || '') + ' ' + (cols[5] || '') + ' ' + fullText);
-    const side = isRight ? `D` : `I`;
-
-    let rawVal = (aspectColIdx >= 0 && cols[aspectColIdx + 1] !== undefined)
-      ? cols[aspectColIdx + 1]
-      : (cols[8] !== undefined ? cols[8] : cols[cols.length - 4]);
-    if (String(rawVal || '').match(/,\s*$/)) cleanedAnomalies++;
-    let numVal = cleanInforEamNumber(rawVal);
-    if (!Number.isFinite(numVal)) {
-      const mmIdx = cols.findIndex(c => /^\s*mm\s*$/i.test(c));
-      if (mmIdx > 0) {
-        rawVal = cols[mmIdx - 1];
-        if (String(rawVal || '').match(/,\s*$/)) cleanedAnomalies++;
-        numVal = cleanInforEamNumber(rawVal);
-      }
-    }
-    if (!Number.isFinite(numVal)) return;
-
-    if (aspect === `DSCI`) {
-      const dciVal = round1(numVal);
-      if (foundPlate) mapDciByAxle.set(`${foundPlate}_${axleNum}`, dciVal);
-      mapDciByAxle.set(`${axleNum}`, dciVal);
-    }
-
-    const keys = foundPlate ? [`${foundPlate}_${axleNum}_${side}`, `${axleNum}_${side}`] : [`${axleNum}_${side}`];
-    keys.forEach(k => {
-      if (!mapByWheel.has(k)) {
-        mapByWheel.set(k, { axleNum, side, dia: null, sd: null, sh: null, qr: null });
-      }
-      const rec = mapByWheel.get(k);
-      if (aspect === `DMRD`) rec.dia = round1(numVal);
-      else if (aspect === `ESPS`) rec.sd = round1(numVal);
-      else if (aspect === `ALPS`) rec.sh = round1(numVal);
-      else if (aspect === `QR`) rec.qr = round1(numVal);
-    });
+  // Mapa de coches activos de la unidad destino por rol (M1, N1, N2, M2, R1, R2, A, C) y matrícula
+  const activeCars = unit.cars
+    .map((car, idx) => ({ car, idx, role: extractCarRoleFromCode(car.code), plate: String(car.plate) }))
+    .filter(c => !c.car.suspended);
+  const carByRole = new Map();
+  const carByPlate = new Map();
+  activeCars.forEach(c => {
+    if (c.role) carByRole.set(c.role, c);
+    carByPlate.set(c.plate, c);
   });
 
+  // 2. Parsear todas las filas extrayendo formato real InforEAM (Equipo + Ficha) y formato legado (E1-RD)
+  let cleanedAnomalies = 0;
+  let detectedOt = '';
+  let detectedInspector = '';
+  let latestDateIso = null;
+  const unmatchedRoles = new Set();
+
+  // Estructuras para formato real InforEAM (por coche -> equipo)
+  const eamWheelsByCar = new Map(); // carIdx -> Map(equipoCode -> { eq, dia, sd, sh, qr, defect })
+  const eamAxlesByCar = new Map();  // carIdx -> Map(equipoCode -> { eq, dci })
+  let realEamRowCount = 0;
+
+  // Estructuras para formato legado (E1-RD / Eje 1 Derecha)
+  const legacyByWheel = new Map();
+  const legacyDciByAxle = new Map();
+
+  for (let i = dataStartIdx; i < rawLines.length; i++) {
+    const cols = splitEamRow(rawLines[i]).map(c => String(c ?? '').trim());
+    if (cols.length < 6) continue;
+    const fullText = cols.join(' ');
+
+    // Aspecto
+    let aspectColIdx = (headerMap && headerMap.aspecto >= 0) ? headerMap.aspecto : -1;
+    if (aspectColIdx < 0 || !/^(DMRD|ESPS|ALPS|QR|DSCI|CDDF)$/i.test(cols[aspectColIdx] || '')) {
+      aspectColIdx = cols.findIndex(c => /^(DMRD|ESPS|ALPS|QR|DSCI|CDDF)$/i.test(c));
+    }
+    const aspect = aspectColIdx >= 0
+      ? cols[aspectColIdx].toUpperCase()
+      : ((fullText.match(/\b(DMRD|ESPS|ALPS|QR|DSCI|CDDF)\b/i) || [])[1] || '').toUpperCase();
+    if (!aspect) continue;
+
+    // OT, Inspector y Fecha inspección
+    if (headerMap && headerMap.ot >= 0 && cols[headerMap.ot] && !detectedOt) detectedOt = cols[headerMap.ot];
+    if (headerMap && headerMap.inspector >= 0 && cols[headerMap.inspector] && !detectedInspector) detectedInspector = cols[headerMap.inspector];
+    let rawDate = (headerMap && headerMap.fecha >= 0) ? cols[headerMap.fecha] : '';
+    if (!rawDate) {
+      rawDate = cols.find(c => /\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4}/.test(c) || /\d{4}-\d{2}-\d{2}/.test(c)) || '';
+    }
+    const isoDate = parseInforEamDateToIso(rawDate);
+    if (isoDate && (!latestDateIso || isoDate > latestDateIso)) latestDateIso = isoDate;
+
+    // Valor medido (en plantilla real InforEAM: aspecto + 1 es Descripción aspecto, aspecto + 2 es Valor medido)
+    let rawVal = '';
+    if (headerMap && headerMap.valor >= 0 && cols[headerMap.valor] !== undefined) {
+      rawVal = cols[headerMap.valor];
+    } else if (aspectColIdx >= 0) {
+      const c1 = cols[aspectColIdx + 1];
+      const c2 = cols[aspectColIdx + 2];
+      if (aspect === 'CDDF') {
+        rawVal = (c2 !== undefined && c2 !== '') ? c2 : (c1 || '');
+      } else if (Number.isFinite(cleanInforEamNumber(c1))) {
+        rawVal = c1;
+      } else if (Number.isFinite(cleanInforEamNumber(c2))) {
+        rawVal = c2;
+      } else {
+        const mmIdx = cols.findIndex(c => /^mm$/i.test(c));
+        rawVal = mmIdx > 0 ? cols[mmIdx - 1] : (c2 || c1 || '');
+      }
+    }
+
+    if (aspect !== 'CDDF' && /,\s*$/.test(rawVal)) cleanedAnomalies++;
+    const numVal = aspect === 'CDDF' ? NaN : cleanInforEamNumber(rawVal);
+    if (aspect !== 'CDDF' && !Number.isFinite(numVal)) continue;
+
+    // Detectar Equipo y Ficha inspección del formato real InforEAM
+    let equipoCode = (headerMap && headerMap.equipo >= 0) ? cols[headerMap.equipo] : '';
+    if (!equipoCode) {
+      equipoCode = cols.find(c => /^\d{3,4}\.\d+\.\d+/.test(c)) || '';
+    }
+    let fichaCode = (headerMap && headerMap.ficha >= 0) ? cols[headerMap.ficha] : '';
+    if (!fichaCode) {
+      fichaCode = cols.find(c => /^FIN\./i.test(c)) || '';
+    }
+    const descEquipo = ((headerMap && headerMap.descEquipo >= 0) ? cols[headerMap.descEquipo] : (cols[2] || '')).toUpperCase();
+
+    // Si es formato real de InforEAM (tiene código Equipo jerárquico tipo 8100.01.228.00375 o Ficha FIN.*)
+    const isRealInforEam = /^\d{3,4}\.\d+\.\d+/.test(equipoCode) || /^FIN\./i.test(fichaCode);
+
+    if (isRealInforEam && equipoCode) {
+      realEamRowCount++;
+      if (!detectedOt && cols[0] && /^\d{4,}$/.test(cols[0]) && cols[0] !== equipoCode) detectedOt = cols[0];
+      if (!detectedInspector && cols.length >= 16 && cols[15] && !/\d/.test(cols[15])) detectedInspector = cols[15];
+
+      const roleFromFicha = extractCarRoleFromFicha(fichaCode);
+      let matchedCar = roleFromFicha ? carByRole.get(roleFromFicha) : null;
+      if (!matchedCar) {
+        const plateHit = activeCars.find(c => new RegExp(`\\b${c.plate}\\b`).test(`${equipoCode} ${fichaCode}`));
+        if (plateHit) matchedCar = plateHit;
+      }
+      if (!matchedCar) {
+        if (roleFromFicha) unmatchedRoles.add(roleFromFicha);
+        continue;
+      }
+
+      const isAxleRow = aspect === 'DSCI' || descEquipo.includes('EJE');
+      if (isAxleRow) {
+        if (!eamAxlesByCar.has(matchedCar.idx)) eamAxlesByCar.set(matchedCar.idx, new Map());
+        const axMap = eamAxlesByCar.get(matchedCar.idx);
+        if (!axMap.has(equipoCode)) axMap.set(equipoCode, { eq: equipoCode, dci: null });
+        if (aspect === 'DSCI' && Number.isFinite(numVal)) axMap.get(equipoCode).dci = round1(numVal);
+      } else {
+        if (!eamWheelsByCar.has(matchedCar.idx)) eamWheelsByCar.set(matchedCar.idx, new Map());
+        const wMap = eamWheelsByCar.get(matchedCar.idx);
+        if (!wMap.has(equipoCode)) wMap.set(equipoCode, { eq: equipoCode, dia: null, sd: null, sh: null, qr: null, defect: '' });
+        const rec = wMap.get(equipoCode);
+        if (aspect === 'DMRD') rec.dia = round1(numVal);
+        else if (aspect === 'ESPS') rec.sd = round1(numVal);
+        else if (aspect === 'ALPS') rec.sh = round1(numVal);
+        else if (aspect === 'QR') rec.qr = round1(numVal);
+        else if (aspect === 'CDDF' && rawVal && rawVal !== '-' && rawVal !== '--') rec.defect = rawVal;
+      }
+      continue;
+    }
+
+    // Formato legado (filas con E1-RD / Eje 1 Derecha)
+    if (aspect === 'CDDF') continue;
+    const foundPlate = activeCars.map(c => c.plate).find(p => new RegExp(`\\b${p}\\b`).test(fullText)) || '';
+    const axleMatch = fullText.match(/\bE(\d+)\b/i) || fullText.match(/Eje\s*(\d+)/i);
+    const axleNum = axleMatch ? parseInt(axleMatch[1], 10) : 1;
+    const isRight = /\b(RD|D)\b|Derecha/i.test(fullText);
+    const side = isRight ? `D` : `I`;
+
+    if (aspect === 'DSCI') {
+      const dciVal = round1(numVal);
+      if (foundPlate) legacyDciByAxle.set(`${foundPlate}_${axleNum}`, dciVal);
+      legacyDciByAxle.set(`${axleNum}`, dciVal);
+    } else {
+      const keys = foundPlate ? [`${foundPlate}_${axleNum}_${side}`, `${axleNum}_${side}`] : [`${axleNum}_${side}`];
+      keys.forEach(k => {
+        if (!legacyByWheel.has(k)) legacyByWheel.set(k, { eq: cols[0] || '', dia: null, sd: null, sh: null, qr: null, defect: '' });
+        const rec = legacyByWheel.get(k);
+        if (aspect === 'DMRD') rec.dia = round1(numVal);
+        else if (aspect === 'ESPS') rec.sd = round1(numVal);
+        else if (aspect === 'ALPS') rec.sh = round1(numVal);
+        else if (aspect === 'QR') rec.qr = round1(numVal);
+      });
+    }
+  }
+
+  // 3. Vincular ruedas/ejes parseados con la estructura de la unidad destino
   const allWheels = getAllUnitWheels(unit);
   const mappedRows = [];
   const dciUpdates = new Map();
@@ -3256,38 +3547,15 @@ function parseInforEamText() {
   const kmVal = kmRaw !== '' ? parseInt(kmRaw, 10) : unit.km;
   const kmRegression = unit.km > 0 && Number.isFinite(kmVal) && kmVal < unit.km;
   if (kmRegression) warnings++;
+  if (unmatchedRoles.size > 0) warnings++;
 
-  const carLocalAxleIndex = new Map();
-  unit.cars.forEach(car => {
-    if (car.suspended) return;
-    let localNum = 1;
-    car.bogies.forEach(b => b.axles.forEach(a => {
-      carLocalAxleIndex.set(`${car.plate}_${a.axleNum}`, localNum++);
-    }));
-  });
-
-  allWheels.forEach(item => {
-    const plate = String(item.car.plate);
-    const localAxle = carLocalAxleIndex.get(`${plate}_${item.axle.axleNum}`) || item.axle.axleNum;
-    const rec =
-      mapByWheel.get(`${plate}_${item.axle.axleNum}_${item.wheel.side}`) ||
-      mapByWheel.get(`${plate}_${localAxle}_${item.wheel.side}`) ||
-      mapByWheel.get(`${item.axle.axleNum}_${item.wheel.side}`);
-
-    const dciIncoming =
-      mapDciByAxle.get(`${plate}_${item.axle.axleNum}`) ??
-      mapDciByAxle.get(`${plate}_${localAxle}`) ??
-      mapDciByAxle.get(`${item.axle.axleNum}`) ??
-      null;
-
-    if (!rec && dciIncoming === null) return;
-
-    const dia = rec && rec.dia !== null ? rec.dia : item.wheel.dia;
-    const sd = rec && rec.sd !== null ? rec.sd : item.wheel.sd;
-    const sh = rec && rec.sh !== null ? rec.sh : item.wheel.sh;
-    const qr = rec && rec.qr !== null ? rec.qr : item.wheel.qr;
-    const dci = dciIncoming !== null ? dciIncoming : item.axle.dci;
-    if (dciIncoming !== null) dciUpdates.set(item.axle, dciIncoming);
+  const pushValidatedWheel = (item, rec, dciIncoming) => {
+    const dia = rec && isNum(rec.dia) ? rec.dia : item.wheel.dia;
+    const sd = rec && isNum(rec.sd) ? rec.sd : item.wheel.sd;
+    const sh = rec && isNum(rec.sh) ? rec.sh : item.wheel.sh;
+    const qr = rec && isNum(rec.qr) ? rec.qr : item.wheel.qr;
+    const dci = isNum(dciIncoming) ? dciIncoming : item.axle.dci;
+    if (isNum(dciIncoming)) dciUpdates.set(item.axle, dciIncoming);
 
     let note = `OK`;
     let sev = `ok`;
@@ -3305,6 +3573,10 @@ function parseInforEamText() {
       note = `DCI fuera de ${r.dciMin}–${r.dciMax}`;
       sev = `crit`;
       errors++;
+    } else if (rec && rec.defect) {
+      note = `Defecto EAM: ${rec.defect}`;
+      sev = `warn`;
+      warnings++;
     } else if (isNum(dia) && isNum(item.wheel.dia) && dia > item.wheel.dia + 0.8 && (typeSel ? typeSel.value : `PV`) !== `DT`) {
       note = `Regresión Ø (+${formatNum(dia - item.wheel.dia)} mm)`;
       sev = `warn`;
@@ -3313,8 +3585,79 @@ function parseInforEamText() {
       note = `Km inferior al historial`;
       sev = `warn`;
     }
-    mappedRows.push({ item, dia, sd, sh, qr, dci, dciUpdated: dciIncoming !== null, note, sev });
-  });
+    mappedRows.push({
+      item,
+      eq: (rec && rec.eq) ? rec.eq : '--',
+      dia, sd, sh, qr, dci,
+      dciUpdated: isNum(dciIncoming),
+      note,
+      sev
+    });
+  };
+
+  if (realEamRowCount > 0) {
+    // Mapeo nativo InforEAM: orden numérico de códigos Equipo dentro de cada coche
+    activeCars.forEach(carMeta => {
+      const wMap = eamWheelsByCar.get(carMeta.idx);
+      const axMap = eamAxlesByCar.get(carMeta.idx);
+      if (!wMap && !axMap) return;
+
+      const sortedWheels = wMap
+        ? Array.from(wMap.values()).sort((a, b) => extractTrailingInt(a.eq) - extractTrailingInt(b.eq))
+        : [];
+      const sortedAxles = axMap
+        ? Array.from(axMap.values()).sort((a, b) => extractTrailingInt(a.eq) - extractTrailingInt(b.eq))
+        : [];
+
+      const carAxleObjs = [];
+      carMeta.car.bogies.forEach(bogie => {
+        bogie.axles.forEach(axle => carAxleObjs.push({ car: carMeta.car, cIdx: carMeta.idx, bogie, axle }));
+      });
+
+      carAxleObjs.forEach((axEntry, localAxIdx) => {
+        const wRecA = sortedWheels[localAxIdx * 2] || null;
+        const wRecB = sortedWheels[localAxIdx * 2 + 1] || null;
+        const axRec = sortedAxles[localAxIdx] || null;
+        const dciIncoming = axRec && isNum(axRec.dci) ? axRec.dci : null;
+
+        const recR = sideOrder === 'DI' ? wRecA : wRecB;
+        const recL = sideOrder === 'DI' ? wRecB : wRecA;
+
+        if (recR || isNum(dciIncoming)) {
+          pushValidatedWheel({ ...axEntry, wheel: axEntry.axle.R }, recR, dciIncoming);
+        }
+        if (recL || isNum(dciIncoming)) {
+          pushValidatedWheel({ ...axEntry, wheel: axEntry.axle.L }, recL, dciIncoming);
+        }
+      });
+    });
+  } else {
+    // Respaldo para formato legado (E1-RD)
+    const carLocalAxleIndex = new Map();
+    unit.cars.forEach(car => {
+      if (car.suspended) return;
+      let localNum = 1;
+      car.bogies.forEach(b => b.axles.forEach(a => {
+        carLocalAxleIndex.set(`${car.plate}_${a.axleNum}`, localNum++);
+      }));
+    });
+
+    allWheels.forEach(item => {
+      const plate = String(item.car.plate);
+      const localAxle = carLocalAxleIndex.get(`${plate}_${item.axle.axleNum}`) || item.axle.axleNum;
+      const rec =
+        legacyByWheel.get(`${plate}_${item.axle.axleNum}_${item.wheel.side}`) ||
+        legacyByWheel.get(`${plate}_${localAxle}_${item.wheel.side}`) ||
+        legacyByWheel.get(`${item.axle.axleNum}_${item.wheel.side}`);
+      const dciIncoming =
+        legacyDciByAxle.get(`${plate}_${item.axle.axleNum}`) ??
+        legacyDciByAxle.get(`${plate}_${localAxle}`) ??
+        legacyDciByAxle.get(`${item.axle.axleNum}`) ??
+        null;
+      if (!rec && !isNum(dciIncoming)) return;
+      pushValidatedWheel(item, rec, dciIncoming);
+    });
+  }
 
   parsedEamCache = {
     unitId: unit.id,
@@ -3322,13 +3665,26 @@ function parseInforEamText() {
     dciUpdates,
     errors,
     kmVal,
-    type: (typeSel ? typeSel.value : `PV`)
+    type: (typeSel ? typeSel.value : `PV`),
+    inspectionDate: latestDateIso || getTodayIso(),
+    ot: detectedOt,
+    inspector: detectedInspector
   };
 
-  sumBox.classList.remove('is-hidden');
-  sumBox.className = `callout ${errors > 0 ? 'callout-crit' : warnings > 0 ? 'callout-warn' : 'callout-ok'}`;
+  const dataRowCount = rawLines.length - dataStartIdx;
+  const metaParts = [];
+  if (detectedOt) metaParts.push(`OT ${detectedOt}`);
+  if (latestDateIso) metaParts.push(`Fecha ${latestDateIso}`);
+  if (detectedInspector) metaParts.push(`Inspector: ${detectedInspector}`);
+  const metaStr = metaParts.length ? ` · ${metaParts.join(' · ')}` : ``;
+  const roleWarn = unmatchedRoles.size > 0
+    ? ` · ⚠ Fichas no presentes en unidad ${unit.id}: ${Array.from(unmatchedRoles).join(', ')} (verifica que hayas elegido la serie/composición correcta).`
+    : ``;
   const errHint = errors > 0 ? ` · Volcado bloqueado hasta corregir los errores físicos.` : ``;
-  sumBox.innerHTML = `<p class="callout-title">Analizadas ${lines.length} filas → ${mappedRows.length} ruedas mapeadas en unidad ${escapeHtml(unit.id)}</p><p class="callout-body">Anomalías de formato limpiadas: ${cleanedAnomalies} · Avisos anti-regresión: ${warnings} · Errores físicos: ${errors}${errHint}</p>`;
+
+  sumBox.classList.remove('is-hidden');
+  sumBox.className = `callout ${errors > 0 ? 'callout-crit' : warnings > 0 ? 'callout-warn' : mappedRows.length ? 'callout-ok' : 'callout-warn'}`;
+  sumBox.innerHTML = `<p class="callout-title">Analizadas ${dataRowCount} filas → ${mappedRows.length} ruedas y ${dciUpdates.size} ejes (DCI) mapeados en unidad ${escapeHtml(unit.id)}</p><p class="callout-body">Anomalías decimales limpiadas: ${cleanedAnomalies} · Avisos: ${warnings} · Errores físicos: ${errors}${escapeHtml(metaStr)}${escapeHtml(roleWarn)}${errHint}</p>`;
 
   if (commitBtn) commitBtn.disabled = errors > 0 || !mappedRows.length;
 
@@ -3336,9 +3692,10 @@ function parseInforEamText() {
     prevBlk.classList.add('is-visible');
     tbody.innerHTML = mappedRows.map(m => `
       <tr>
-        <td>${escapeHtml(m.item.car.plate)}</td>
+        <td>${escapeHtml(m.item.car.code)}</td>
         <td class="mono-val">Eje ${m.item.axle.axleNum}</td>
         <td class="mono-val">[${escapeHtml(m.item.wheel.side)}]</td>
+        <td class="mono-val sub-muted">${escapeHtml(m.eq)}</td>
         <td class="num-col">${formatNum(m.dia)}</td>
         <td class="num-col">${formatNum(m.sd)}</td>
         <td class="num-col">${formatNum(m.sh)}</td>
@@ -3366,10 +3723,10 @@ function commitInforEamToUnit() {
   }
 
   parsedEamCache.mappedRows.forEach(m => {
-    m.item.wheel.dia = m.dia;
-    m.item.wheel.sd = m.sd;
-    m.item.wheel.sh = m.sh;
-    m.item.wheel.qr = m.qr;
+    if (isNum(m.dia)) m.item.wheel.dia = m.dia;
+    if (isNum(m.sd)) m.item.wheel.sd = m.sd;
+    if (isNum(m.sh)) m.item.wheel.sh = m.sh;
+    if (isNum(m.qr)) m.item.wheel.qr = m.qr;
   });
   if (parsedEamCache.dciUpdates && parsedEamCache.dciUpdates.size) {
     parsedEamCache.dciUpdates.forEach((dciVal, axleObj) => {
@@ -3378,22 +3735,24 @@ function commitInforEamToUnit() {
   }
 
   const stats = computeRawWheelStats(unit.cars);
+  const otSuffix = parsedEamCache.ot ? ` · OT ${parsedEamCache.ot}` : ``;
+  const inspSuffix = parsedEamCache.inspector ? ` · ${parsedEamCache.inspector}` : ``;
   unit.cycles.push({
-    date: getTodayIso(),
+    date: parsedEamCache.inspectionDate || getTodayIso(),
     km: unit.km,
     type: parsedEamCache.type,
     minDia: stats.minDia,
     avgDia: stats.avgDia,
     minSd: stats.minSd,
     minQr: stats.minQr,
-    note: `Ingestión masiva InforEAM (${parsedEamCache.mappedRows.length} ruedas)`
+    note: `Ingestión InforEAM (${parsedEamCache.mappedRows.length} ruedas${otSuffix}${inspSuffix})`
   });
 
   appState.activeUnitId = unit.id;
   populateUnitSelectors();
   renderAllActiveViews();
   persistState([unit.id]);
-  showToast(`Volcadas ${parsedEamCache.mappedRows.length} ruedas desde InforEAM en ${unit.id}.`);
+  showToast(`Volcadas ${parsedEamCache.mappedRows.length} ruedas y ${parsedEamCache.dciUpdates.size} ejes desde InforEAM en ${unit.id}.`);
 }
 
 /* TAB 6: SIMULADOR DE TORNO DE FOSO */
