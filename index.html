@@ -780,7 +780,7 @@ table.data-table .num-col {
       <button type="button" class="btn btn-sm" onclick="openSheetsModal()">Google Sheets / Drive</button>
       <button type="button" class="btn btn-sm" onclick="exportJsonBackup()">Exportar JSON</button>
       <button type="button" class="btn btn-sm" onclick="triggerImportJson()">Importar JSON</button>
-      <button type="button" class="btn btn-sm btn-warning" id="btn-reset-data" onclick="handleResetFleetData(this)" title="Vacía todas las mediciones e históricos para empezar desde 0 con datos reales">Poner Flota a 0</button>
+      <button type="button" class="btn btn-sm btn-warning is-hidden" id="btn-reset-data" onclick="handleResetFleetData(this)" title="Vacía todas las mediciones e históricos para empezar desde 0 con datos reales">Poner Flota a 0</button>
       <input type="file" id="json-file-input" accept=".json,application/json" class="hidden-input" onchange="handleImportJsonFile(event)">
     </div>
   </header>
