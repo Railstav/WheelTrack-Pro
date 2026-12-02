@@ -9,6 +9,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.5.1/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
 <style>
 :root {
   color-scheme: dark;
@@ -678,9 +679,80 @@ table.data-table .num-col {
 }
 .im-sync-label { color: var(--primary); }
 
-/* InforEAM preview */
+/* InforEAM / PDF Import */
 .eam-preview-wrap { display: none; flex-direction: column; gap: var(--space-md); }
 .eam-preview-wrap.is-visible { display: flex; }
+.pdf-dropzone {
+  border: 1.5px dashed var(--outline);
+  border-radius: var(--rounded-lg);
+  background: var(--background);
+  padding: var(--space-lg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-sm);
+  text-align: center;
+  cursor: pointer;
+  transition: border-color var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out);
+}
+.pdf-dropzone:hover, .pdf-dropzone.is-dragover {
+  border-color: var(--primary);
+  background: var(--cyan-tint);
+}
+.pdf-files-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  margin-top: var(--space-xs);
+}
+.pdf-file-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--rounded);
+  background: var(--surface-container-high);
+  border: var(--hairline-strong);
+  font-family: var(--font-label);
+  font-size: var(--label-size);
+  color: var(--on-surface);
+}
+.pdf-file-pill.is-err {
+  border-color: var(--error-border);
+  background: var(--error-tint);
+  color: var(--error);
+}
+.pdf-pill-remove {
+  background: transparent;
+  border: 0;
+  color: var(--on-surface-variant);
+  cursor: pointer;
+  font-weight: 700;
+  padding: 0 2px;
+  line-height: 1;
+}
+.pdf-pill-remove:hover { color: var(--error); }
+.eam-legacy-details {
+  border: var(--hairline);
+  border-radius: var(--rounded);
+  background: var(--surface-container-low);
+  padding: var(--space-sm) var(--space-md);
+}
+.eam-legacy-details > summary {
+  cursor: pointer;
+  font-family: var(--font-label);
+  font-size: var(--label-size);
+  letter-spacing: var(--label-tracking);
+  text-transform: uppercase;
+  color: var(--on-surface-variant);
+  padding: 4px 0;
+  user-select: none;
+}
+.eam-legacy-details[open] > summary {
+  color: var(--primary);
+  margin-bottom: var(--space-sm);
+}
 
 /* Modal & Toast */
 .modal-backdrop {
@@ -781,7 +853,7 @@ table.data-table .num-col {
       <button type="button" class="btn btn-sm" onclick="openSheetsModal()">Google Sheets / Drive</button>
       <button type="button" class="btn btn-sm" onclick="exportJsonBackup()">Exportar JSON</button>
       <button type="button" class="btn btn-sm" onclick="triggerImportJson()">Importar JSON</button>
-      <button type="button" class="btn btn-sm btn-warning is-hidden" id="btn-reset-data" onclick="handleResetFleetData(this)" title="Vacía todas las mediciones e históricos para empezar desde 0 con datos reales">Poner Flota a 0</button>
+      <button type="button" class="btn btn-sm btn-warning" id="btn-reset-data" onclick="handleResetFleetData(this)" title="Vacía todas las mediciones e históricos para empezar desde 0 con datos reales">Poner Flota a 0</button>
       <input type="file" id="json-file-input" accept=".json,application/json" class="hidden-input" onchange="handleImportJsonFile(event)">
     </div>
   </header>
@@ -792,7 +864,7 @@ table.data-table .num-col {
       <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="unidad" onclick="switchTab('unidad')">Gemelo Digital y Esquema</button>
       <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="calendario" onclick="switchTab('calendario')">Calendario Predictivo</button>
       <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="analitica" onclick="switchTab('analitica')">Analítica y Gráficas</button>
-      <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="infoream" onclick="switchTab('infoream')">Ingestión InforEAM</button>
+      <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="infoream" onclick="switchTab('infoream')">Carga Fichas PDF / EAM</button>
       <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="torno" onclick="switchTab('torno')">Simulador de Torno</button>
     </div>
     <div class="unit-selector-wrap">
@@ -1145,53 +1217,47 @@ table.data-table .num-col {
     </div>
   </section>
 
-  <!-- TAB 5: INGESTIÓN INFOREAM -->
-  <section id="view-infoream" class="tab-view" aria-label="Ingestión Tabular desde InforEAM">
+  <!-- TAB 5: INGESTIÓN FICHAS PDF / INFOREAM -->
+  <section id="view-infoream" class="tab-view" aria-label="Carga de Fichas PDF e Ingestión InforEAM">
     <div class="panel">
       <div class="panel-header">
         <div>
-          <h2 class="section-title">Ingestión InforEAM (Excel .xlsx o Copiar y Pegar Ctrl + V)</h2>
-          <p class="panel-subtitle">Compatible con la plantilla real de InforEAM (16 columnas con OT/Inspector o 14 columnas; códigos <code>Equipo</code> + <code>Ficha inspección</code> M1/N1/N2/M2/R1/R2/A/C y aspectos ALPS, ESPS, QR, DMRD, DSCI, CDDF).</p>
+          <h2 class="section-title">Importador Multi-PDF de Fichas de Inspección (Portal InforEAM)</h2>
+          <p class="panel-subtitle">Selecciona o arrastra a la vez las fichas PDF de todos los coches de una unidad (M1, N1, N2, M2, R1, R2, A, C). Extrae automáticamente unidad, fecha, OT, ejes exactos, Izq./Der., Sh, Sd, qR, Ø y DSCI.</p>
         </div>
         <div class="action-row">
-          <button type="button" class="btn btn-primary" onclick="triggerImportEamExcel()">Importar Excel (.xlsx / .csv)</button>
-          <input type="file" id="eam-excel-input" accept=".xlsx,.xls,.csv,.tsv,.txt" class="hidden-input" onchange="handleImportEamExcelFile(event)">
-          <button type="button" class="btn" onclick="loadSampleInforEam()">Cargar Muestra Real InforEAM</button>
-          <button type="button" class="btn" onclick="clearInforEamInput()">Limpiar Área</button>
+          <button type="button" class="btn btn-primary" onclick="triggerImportEamPdfs(false)">Importar Fichas PDF (1 o varios)</button>
+          <button type="button" class="btn is-hidden" id="btn-add-more-pdfs" onclick="triggerImportEamPdfs(true)">+ Añadir más PDFs</button>
+          <button type="button" class="btn" onclick="clearInforEamInput()">Limpiar</button>
+          <input type="file" id="eam-pdf-input" accept=".pdf,application/pdf" multiple class="hidden-input" onchange="handleImportEamPdfFiles(event)">
         </div>
       </div>
 
+      <div id="pdf-dropzone" class="pdf-dropzone" role="button" tabindex="0" onclick="triggerImportEamPdfs(false)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();triggerImportEamPdfs(false);}">
+        <strong style="font-family: var(--font-headline); font-size: 1rem;">Arrastra aquí los PDFs de la ficha de rodadura (o haz clic para seleccionarlos)</strong>
+        <span class="panel-subtitle">Compatible con las 5 series SFM (8100 triple/cuádruple, 7100, 1100 y 9100) · Puedes seleccionar los 2, 3 o 4 coches de una vez</span>
+      </div>
+
+      <div id="pdf-files-strip" class="pdf-files-strip is-hidden"></div>
+
       <div class="inspector-grid">
         <div class="field-group">
-          <label class="field-label" for="eam-target-unit">Unidad destino</label>
-          <select id="eam-target-unit" class="select-control" onchange="syncEamKmInput()"></select>
+          <label class="field-label" for="eam-target-unit">Unidad destino (autodetectada en PDF)</label>
+          <select id="eam-target-unit" class="select-control" onchange="onEamUnitChanged()"></select>
         </div>
         <div class="field-group">
           <label class="field-label" for="eam-km-input">Odómetro actual (Km)</label>
-          <input id="eam-km-input" type="number" step="100" class="input-control is-mono">
+          <input id="eam-km-input" type="number" step="100" class="input-control is-mono" oninput="refreshEamPreviewIfCached()">
         </div>
         <div class="field-group">
           <label class="field-label" for="eam-type-input">Tipo intervención</label>
-          <select id="eam-type-input" class="select-control">
+          <select id="eam-type-input" class="select-control" onchange="refreshEamPreviewIfCached()">
             <option value="PV">Preventivo Programado (PV)</option>
             <option value="CL">Campaña en Línea (CL)</option>
             <option value="AT">Antes de Torno (AT)</option>
             <option value="DT">Después de Torno (DT)</option>
           </select>
         </div>
-        <div class="field-group">
-          <label class="field-label" for="eam-side-order">Orden par de ruedas (Equipo)</label>
-          <select id="eam-side-order" class="select-control" onchange="if (document.getElementById('eam-paste-area').value.trim()) parseInforEamText()">
-            <option value="DI">1ª Impar → [D] · 2ª Par → [I]</option>
-            <option value="ID">1ª Impar → [I] · 2ª Par → [D]</option>
-          </select>
-        </div>
-        <button type="button" class="btn btn-primary" onclick="parseInforEamText()">Analizar y Validar Bloque</button>
-      </div>
-
-      <div class="field-group">
-        <label class="field-label" for="eam-paste-area">Pegar aquí filas copiadas de Excel / InforEAM (16 o 14 columnas, con o sin fila de cabeceras)</label>
-        <textarea id="eam-paste-area" class="textarea-control" placeholder="Copia directamente desde Plantilla ruedas infoream.xlsx (OT | Equipo | Descripción equipo | Ficha inspección | Punto | ... | Aspecto [ALPS/ESPS/QR/DMRD/DSCI/CDDF] | Descripción aspecto | Valor medido | UDM | Mínimo | Máximo | Fecha inspección | Inspector) o pulsa 'Importar Excel (.xlsx / .csv)'..."></textarea>
       </div>
 
       <div id="eam-parse-summary" class="callout callout-info is-hidden"></div>
@@ -1208,7 +1274,7 @@ table.data-table .num-col {
                 <th>Coche</th>
                 <th>Eje</th>
                 <th>Rueda</th>
-                <th>Equipo EAM</th>
+                <th>Origen / Ficha</th>
                 <th class="num-col">Ø (mm)</th>
                 <th class="num-col">Sd (mm)</th>
                 <th class="num-col">Sh (mm)</th>
@@ -1221,6 +1287,28 @@ table.data-table .num-col {
           </table>
         </div>
       </div>
+
+      <!-- Alternativa secundaria: Excel / Pegado tabular directo InforEAM -->
+      <details class="eam-legacy-details" id="eam-legacy-details">
+        <summary>Alternativa avanzada: Importar Excel (.xlsx / .csv) o Copiar y Pegar tabla InforEAM</summary>
+        <div class="action-row" style="margin-bottom: 0.75rem;">
+          <button type="button" class="btn btn-sm" onclick="triggerImportEamExcel()">Importar Excel (.xlsx / .csv)</button>
+          <input type="file" id="eam-excel-input" accept=".xlsx,.xls,.csv,.tsv,.txt" class="hidden-input" onchange="handleImportEamExcelFile(event)">
+          <button type="button" class="btn btn-sm" onclick="loadSampleInforEam()">Cargar Muestra Tabular</button>
+          <div class="field-group" style="min-width: 210px;">
+            <label class="field-label" for="eam-side-order">Orden par de ruedas (solo Excel)</label>
+            <select id="eam-side-order" class="select-control" onchange="if (document.getElementById('eam-paste-area').value.trim()) parseInforEamText()">
+              <option value="DI">1ª Impar → [D] · 2ª Par → [I]</option>
+              <option value="ID">1ª Impar → [I] · 2ª Par → [D]</option>
+            </select>
+          </div>
+          <button type="button" class="btn btn-sm btn-primary" onclick="parseInforEamText()">Analizar Bloque Pegado</button>
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="eam-paste-area">Pegar aquí filas copiadas de Excel / InforEAM (16 o 14 columnas)</label>
+          <textarea id="eam-paste-area" class="textarea-control" placeholder="Pega aquí las celdas de InforEAM si prefieres carga tabular..."></textarea>
+        </div>
+      </details>
     </div>
   </section>
 
@@ -1506,6 +1594,8 @@ const sheetsRuntime = {
 };
 
 let parsedEamCache = null;
+let loadedPdfDocs = [];
+let pdfAppendMode = false;
 let chartInstances = { dia: null, sdQr: null, disp: null };
 let toastTimer = null;
 
@@ -3123,7 +3213,603 @@ function renderAnalyticsTab() {
   }
 }
 
-/* TAB 5: INGESTIÓN INFOREAM */
+/* TAB 5: IMPORTADOR MULTI-PDF DE FICHAS INFOREAM + CARGA TABULAR */
+function configurePdfJsWorker() {
+  if (typeof pdfjsLib !== 'undefined' && pdfjsLib.GlobalWorkerOptions) {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+  }
+}
+
+function normalizeUnitIdCandidate(raw) {
+  const s = String(raw || '').trim().replace(',', '.');
+  if (/^\d\.\d{3}$/.test(s)) return s;
+  if (/^\d{4}$/.test(s)) return `${s[0]}.${s.slice(1)}`;
+  return '';
+}
+
+function triggerImportEamPdfs(append = false) {
+  pdfAppendMode = Boolean(append);
+  const inp = document.getElementById('eam-pdf-input');
+  if (inp) inp.click();
+}
+
+async function handleImportEamPdfFiles(event) {
+  const fileList = event && event.target && event.target.files ? Array.from(event.target.files) : [];
+  if (event && event.target) event.target.value = '';
+  if (!fileList.length) return;
+  await processSelectedPdfFiles(fileList, pdfAppendMode);
+}
+
+async function processSelectedPdfFiles(files, append = false) {
+  const pdfFiles = files.filter(f => (f.name || '').toLowerCase().endsWith('.pdf') || f.type === 'application/pdf');
+  if (!pdfFiles.length) {
+    showToast(`Selecciona uno o más archivos PDF de ficha de inspección.`);
+    return;
+  }
+  if (typeof pdfjsLib === 'undefined') {
+    showToast(`No se pudo cargar el lector PDF.js (comprueba tu conexión a internet).`);
+    return;
+  }
+
+  configurePdfJsWorker();
+  if (!append) loadedPdfDocs = [];
+
+  let okCount = 0;
+  for (const file of pdfFiles) {
+    try {
+      const parsedDoc = await parseInspectionPdfFile(file);
+      // Si ya había un PDF cargado para el mismo coche (o mismo archivo), lo sustituimos limpiamente
+      const dupIdx = loadedPdfDocs.findIndex(d =>
+        d.fileName === parsedDoc.fileName ||
+        (parsedDoc.carRole && d.carRole === parsedDoc.carRole && parsedDoc.unitId && d.unitId === parsedDoc.unitId)
+      );
+      if (dupIdx >= 0) loadedPdfDocs[dupIdx] = parsedDoc;
+      else loadedPdfDocs.push(parsedDoc);
+      if (!parsedDoc.error) okCount++;
+    } catch (err) {
+      loadedPdfDocs.push({
+        fileName: file.name,
+        error: err && err.message ? err.message : 'Error leyendo PDF',
+        axles: []
+      });
+    }
+  }
+
+  renderLoadedPdfPills();
+  buildPreviewFromLoadedPdfs();
+  if (okCount > 0) {
+    showToast(`Procesada${okCount > 1 ? 's' : ''} ${okCount} ficha${okCount > 1 ? 's' : ''} PDF de rodadura.`);
+  }
+}
+
+function removeLoadedPdf(idx) {
+  loadedPdfDocs.splice(idx, 1);
+  renderLoadedPdfPills();
+  if (loadedPdfDocs.length) {
+    buildPreviewFromLoadedPdfs();
+  } else {
+    clearInforEamInput();
+  }
+}
+
+function renderLoadedPdfPills() {
+  const strip = document.getElementById('pdf-files-strip');
+  const addBtn = document.getElementById('btn-add-more-pdfs');
+  if (!strip) return;
+  if (!loadedPdfDocs.length) {
+    strip.classList.add('is-hidden');
+    strip.innerHTML = '';
+    if (addBtn) addBtn.classList.add('is-hidden');
+    return;
+  }
+  strip.classList.remove('is-hidden');
+  if (addBtn) addBtn.classList.remove('is-hidden');
+
+  strip.innerHTML = loadedPdfDocs.map((doc, idx) => {
+    if (doc.error) {
+      return `
+        <span class="pdf-file-pill is-err">
+          <span>✕ ${escapeHtml(doc.fileName)} · ${escapeHtml(doc.error)}</span>
+          <button type="button" class="pdf-pill-remove" data-remove-pdf="${idx}" title="Quitar archivo">×</button>
+        </span>
+      `;
+    }
+    const meta = [doc.unitId ? `Ud. ${doc.unitId}` : '', doc.carRole || '', `${doc.axles.length} ejes`].filter(Boolean).join(' · ');
+    return `
+      <span class="pdf-file-pill">
+        <span>✓ ${escapeHtml(doc.fileName)} (${escapeHtml(meta)})</span>
+        <button type="button" class="pdf-pill-remove" data-remove-pdf="${idx}" title="Quitar archivo">×</button>
+      </span>
+    `;
+  }).join('');
+}
+
+async function openPdfWithFallback(arrayBuffer) {
+  const isLocalFile = window.location && window.location.protocol === 'file:';
+  try {
+    return await pdfjsLib.getDocument({
+      data: arrayBuffer.slice(0),
+      disableWorker: isLocalFile
+    }).promise;
+  } catch (err) {
+    // Reintento sin Web Worker si el navegador bloqueó el worker por CORS/CSP
+    return await pdfjsLib.getDocument({
+      data: arrayBuffer.slice(0),
+      disableWorker: true
+    }).promise;
+  }
+}
+
+function normalizePdfTextItems(rawItems) {
+  const clean = [];
+  rawItems.forEach(item => {
+    const str = String(item.str || '');
+    if (!str.trim()) return;
+    const x = item.transform ? item.transform[4] : 0;
+    const y = item.transform ? item.transform[5] : 0;
+    const w = Math.max(0, Number(item.width) || 0);
+    clean.push({ x, x1: x + w, y, text: str.trim() });
+  });
+
+  // Ordenar por línea (y descendente) y luego x ascendente
+  clean.sort((a, b) => {
+    if (Math.abs(a.y - b.y) > 2.2) return b.y - a.y;
+    return a.x - b.x;
+  });
+
+  // Unir fragmentos pegados de un mismo valor (p. ej. "843" + ",2" o "FIN." + "8100...")
+  const merged = [];
+  for (const tok of clean) {
+    const prev = merged[merged.length - 1];
+    if (prev && Math.abs(prev.y - tok.y) <= 2.0 && (tok.x - prev.x1) <= 2.4 && (tok.x - prev.x1) >= -2.0) {
+      const gap = tok.x - prev.x1;
+      prev.text = gap > 0.9 ? `${prev.text} ${tok.text}` : `${prev.text}${tok.text}`;
+      prev.x1 = Math.max(prev.x1, tok.x1);
+    } else {
+      merged.push({ ...tok });
+    }
+  }
+  return merged.map(t => ({ ...t, cx: (t.x + t.x1) / 2 }));
+}
+
+async function parseInspectionPdfFile(file) {
+  const buf = await file.arrayBuffer();
+  const pdf = await openPdfWithFallback(buf);
+
+  let allTokens = [];
+  for (let p = 1; p <= pdf.numPages; p++) {
+    const page = await pdf.getPage(p);
+    const tc = await page.getTextContent();
+    const pageTokens = normalizePdfTextItems(tc.items || []);
+    if (p === 1) allTokens = pageTokens;
+    else {
+      // Si un PDF trajera varias páginas, apilamos las coordenadas con offset negativo
+      const yOffset = (p - 1) * 1000;
+      allTokens = allTokens.concat(pageTokens.map(t => ({ ...t, y: t.y - yOffset })));
+    }
+  }
+
+  if (!allTokens.length) {
+    return { fileName: file.name, error: 'PDF sin texto seleccionable (escaneado)', axles: [] };
+  }
+
+  const maxY = Math.max(...allTokens.map(t => t.y));
+  const topTokens = allTokens.filter(t => t.y >= maxY - 120);
+
+  // 1. Metadatos de cabecera: Unidad, OT, Fecha, Código ficha
+  let unitId = '';
+  const uLbl = topTokens.find(t => /^Unidad:?$/i.test(t.text) || /^Unidad:\s*\S+/i.test(t.text));
+  if (uLbl) {
+    const inlineM = uLbl.text.match(/Unidad:\s*(\d[\.,]?\d{3})/i);
+    if (inlineM) {
+      unitId = normalizeUnitIdCandidate(inlineM[1]);
+    } else {
+      const cands = topTokens
+        .filter(t => Math.abs(t.y - uLbl.y) <= 5 && t.x > uLbl.x && /^\d[\.,]?\d{3}$/.test(t.text))
+        .sort((a, b) => a.x - b.x);
+      if (cands.length) unitId = normalizeUnitIdCandidate(cands[0].text);
+    }
+  }
+  if (!unitId) {
+    for (const t of topTokens) {
+      const m = t.text.match(/\b(\d\.\d{3})\b/);
+      if (m) { unitId = m[1]; break; }
+    }
+  }
+
+  let ot = '';
+  const otLbl = topTokens.find(t => /^OT:?$/i.test(t.text) || /^OT:\s*\d+/i.test(t.text));
+  if (otLbl) {
+    const inlineM = otLbl.text.match(/OT:\s*(\d{4,})/i);
+    if (inlineM) {
+      ot = inlineM[1];
+    } else {
+      const cands = topTokens
+        .filter(t => Math.abs(t.y - otLbl.y) <= 5 && t.x > otLbl.x && /^\d{4,}$/.test(t.text))
+        .sort((a, b) => a.x - b.x);
+      if (cands.length) ot = cands[0].text;
+    }
+  }
+  if (!ot) {
+    const fnOt = (file.name || '').match(/^(\d{5,})\./);
+    if (fnOt) ot = fnOt[1];
+  }
+
+  let dateIso = null;
+  for (const t of topTokens) {
+    const d = parseInforEamDateToIso(t.text);
+    if (d) { dateIso = d; break; }
+  }
+
+  let code = '';
+  for (const t of topTokens) {
+    const m = t.text.match(/(FIN\.[A-Z0-9.\-]+)/i);
+    if (m) { code = m[1].toUpperCase(); break; }
+  }
+  if (!code) {
+    const fnCode = (file.name || '').match(/(FIN\.[A-Z0-9.\-]+?)(?:\.pdf)?$/i);
+    if (fnCode) code = fnCode[1].toUpperCase();
+  }
+
+  let carRole = extractCarRoleFromFicha(code);
+
+  // 2. Localizar dinámicamente las 10 columnas Izq. / Der.
+  const sideToks = allTokens.filter(t => /^(Izq|Der)\.?$/i.test(t.text));
+  const yClusters = [];
+  sideToks.forEach(st => {
+    const cl = yClusters.find(c => Math.abs(c[0].y - st.y) <= 4.5);
+    if (cl) cl.push(st);
+    else yClusters.push([st]);
+  });
+  yClusters.sort((a, b) => b.length - a.length);
+  const subHdr = yClusters.length ? yClusters[0].sort((a, b) => a.cx - b.cx) : [];
+  if (subHdr.length < 10) {
+    return {
+      fileName: file.name,
+      unitId, ot, dateIso, code, carRole,
+      error: `No se detectaron las 5 parejas Izq./Der. (halladas ${subHdr.length})`,
+      axles: []
+    };
+  }
+  const cols10 = subHdr.slice(0, 10);
+  const headerY = cols10.reduce((s, t) => s + t.y, 0) / cols10.length;
+
+  const ejeHdr = allTokens.find(t => /^Eje$/i.test(t.text) && t.y > headerY && t.y < headerY + 55 && t.cx < cols10[0].cx);
+  const ejeX = ejeHdr ? ejeHdr.cx : cols10[0].cx - 26;
+
+  const dsciHdr = allTokens.find(t => /^DSCI$/i.test(t.text) && t.y > headerY && t.y < headerY + 55 && t.cx > cols10[9].cx);
+  const dsciX = dsciHdr ? dsciHdr.cx : cols10[9].cx + 35;
+
+  const rightHdrs = allTokens.filter(t => /^(EJE|MISMO)$/i.test(t.text) && t.y > headerY - 5 && t.y < headerY + 35 && t.cx > dsciX + 10);
+  const tableMaxX = rightHdrs.length ? Math.min(...rightHdrs.map(t => t.x)) - 4 : dsciX + 18;
+
+  const footToks = allTokens.filter(t => /Defectos\s+de\s+Rueda|En\s+caso\s+de\s+tener/i.test(t.text) && t.y < headerY);
+  const tableMinY = footToks.length ? Math.max(...footToks.map(t => t.y)) + 10 : headerY - 105;
+
+  // Respaldo para rol de coche desde la celda vertical izquierda de la tabla (p. ej. "M1", "N2")
+  if (!carRole) {
+    const leftCarTok = allTokens.find(t =>
+      t.y > tableMinY && t.y < headerY &&
+      t.cx < ejeX - 10 &&
+      /^(M1|M2|N1|N2|R1|R2|A|B|C)$/i.test(t.text)
+    );
+    if (leftCarTok) carRole = leftCarTok.text.toUpperCase();
+  }
+
+  // 3. Extraer filas de ejes
+  const axleAnchors = allTokens
+    .filter(t => t.y > tableMinY && t.y < headerY - 5 && Math.abs(t.cx - ejeX) <= 18 && /^\d{1,2}$/.test(t.text))
+    .sort((a, b) => b.y - a.y);
+
+  const colDefs = [
+    { key: 'defI', cx: cols10[0].cx }, { key: 'defD', cx: cols10[1].cx },
+    { key: 'shI',  cx: cols10[2].cx }, { key: 'shD',  cx: cols10[3].cx },
+    { key: 'sdI',  cx: cols10[4].cx }, { key: 'sdD',  cx: cols10[5].cx },
+    { key: 'qrI',  cx: cols10[6].cx }, { key: 'qrD',  cx: cols10[7].cx },
+    { key: 'diaI', cx: cols10[8].cx }, { key: 'diaD', cx: cols10[9].cx },
+    { key: 'dsci', cx: dsciX }
+  ];
+
+  const axles = axleAnchors.map(ax => {
+    const rowY = ax.y;
+    const rowToks = allTokens.filter(t =>
+      Math.abs(t.y - rowY) <= 4.0 &&
+      t.cx > ejeX + 10 &&
+      t.cx <= tableMaxX
+    );
+    const rec = {
+      axleNum: parseInt(ax.text, 10),
+      defI: '', defD: '',
+      shI: null, shD: null,
+      sdI: null, sdD: null,
+      qrI: null, qrD: null,
+      diaI: null, diaD: null,
+      dsci: null
+    };
+    rowToks.forEach(rt => {
+      let bestKey = null, bestDist = Infinity;
+      colDefs.forEach(cd => {
+        const dist = Math.abs(rt.cx - cd.cx);
+        if (dist < bestDist) { bestDist = dist; bestKey = cd.key; }
+      });
+      if (!bestKey || bestDist > 20) return;
+      if (bestKey === 'defI' || bestKey === 'defD') {
+        if (rt.text && rt.text !== '-' && rt.text !== '--') rec[bestKey] = rt.text;
+      } else {
+        const val = cleanInforEamNumber(rt.text);
+        if (Number.isFinite(val)) rec[bestKey] = round1(val);
+      }
+    });
+    return rec;
+  });
+
+  if (!axles.length) {
+    return { fileName: file.name, unitId, ot, dateIso, code, carRole, error: 'No se detectaron filas de ejes en la tabla', axles: [] };
+  }
+
+  return { fileName: file.name, unitId, ot, dateIso, code, carRole, error: null, axles };
+}
+
+function buildPreviewFromLoadedPdfs() {
+  const eamSel = document.getElementById('eam-target-unit');
+  const kmInput = document.getElementById('eam-km-input');
+  const typeSel = document.getElementById('eam-type-input');
+  const sumBox = document.getElementById('eam-parse-summary');
+  const prevBlk = document.getElementById('eam-preview-block');
+  const tbody = document.getElementById('eam-preview-tbody');
+  const commitBtn = document.getElementById('btn-commit-eam');
+  if (!eamSel || !sumBox || !prevBlk || !tbody) return;
+
+  const validDocs = loadedPdfDocs.filter(d => !d.error && d.axles && d.axles.length);
+  const failedDocs = loadedPdfDocs.filter(d => d.error);
+
+  if (!validDocs.length) {
+    parsedEamCache = null;
+    sumBox.classList.remove('is-hidden');
+    sumBox.className = 'callout callout-crit';
+    sumBox.innerHTML = `<p class="callout-title">No se pudo extraer ninguna ficha PDF válida</p><p class="callout-body">${failedDocs.map(d => escapeHtml(`${d.fileName}: ${d.error}`)).join(' · ')}</p>`;
+    prevBlk.classList.remove('is-visible');
+    if (commitBtn) commitBtn.disabled = true;
+    return;
+  }
+
+  // Comprobar si todos los PDFs pertenecen a la misma unidad
+  const detectedUnits = Array.from(new Set(validDocs.map(d => d.unitId).filter(Boolean)));
+  const mixedUnits = detectedUnits.length > 1;
+
+  if (detectedUnits.length === 1) {
+    const matchedUnit = appState.units.find(u => u.id === detectedUnits[0]);
+    if (matchedUnit && eamSel.value !== matchedUnit.id) {
+      eamSel.value = matchedUnit.id;
+      syncEamKmInput();
+    }
+  }
+
+  const unit = appState.units.find(u => u.id === eamSel.value) || getActiveUnit();
+  if (!unit) return;
+  const r = SERIES_RULES[unit.series];
+
+  const activeCars = unit.cars
+    .map((car, idx) => ({ car, idx, role: extractCarRoleFromCode(car.code), plate: String(car.plate) }))
+    .filter(c => !c.car.suspended);
+  const carByRole = new Map();
+  activeCars.forEach(c => {
+    if (c.role) carByRole.set(c.role, c);
+  });
+  // Compatibilidad S.9100 si una ficha usara M1/M2 en lugar de A/C
+  if (unit.series === '9100') {
+    if (carByRole.has('A') && !carByRole.has('M1')) carByRole.set('M1', carByRole.get('A'));
+    if (carByRole.has('C') && !carByRole.has('M2')) carByRole.set('M2', carByRole.get('C'));
+  }
+
+  const allAxlesMap = new Map();
+  activeCars.forEach(cm => {
+    cm.car.bogies.forEach(bogie => {
+      bogie.axles.forEach(axle => {
+        allAxlesMap.set(axle.axleNum, { car: cm.car, cIdx: cm.idx, bogie, axle });
+      });
+    });
+  });
+
+  const kmRaw = String((kmInput || {}).value || '').trim();
+  const kmVal = kmRaw !== '' ? parseInt(kmRaw, 10) : unit.km;
+  const kmRegression = unit.km > 0 && Number.isFinite(kmVal) && kmVal < unit.km;
+
+  const mappedRows = [];
+  const dciUpdates = new Map();
+  const unmatchedDocs = [];
+  let warnings = kmRegression ? 1 : 0;
+  let errors = mixedUnits ? 1 : 0;
+  let latestDateIso = null;
+  const ots = new Set();
+  const carRolesLoaded = [];
+
+  validDocs.forEach(doc => {
+    if (doc.dateIso && (!latestDateIso || doc.dateIso > latestDateIso)) latestDateIso = doc.dateIso;
+    if (doc.ot) ots.add(doc.ot);
+    if (doc.carRole) carRolesLoaded.push(doc.carRole);
+
+    const matchedCar = doc.carRole ? carByRole.get(doc.carRole) : null;
+    const carAxles = [];
+    if (matchedCar) {
+      matchedCar.car.bogies.forEach(bogie => {
+        bogie.axles.forEach(axle => carAxles.push({ car: matchedCar.car, cIdx: matchedCar.idx, bogie, axle }));
+      });
+    }
+
+    doc.axles.forEach((axRec, rowIdx) => {
+      let axEntry = null;
+      if (matchedCar) {
+        axEntry = carAxles.find(a => a.axle.axleNum === axRec.axleNum) || carAxles[rowIdx] || null;
+      } else {
+        axEntry = allAxlesMap.get(axRec.axleNum) || null;
+      }
+      if (!axEntry) {
+        unmatchedDocs.push(`${doc.fileName} (Eje ${axRec.axleNum})`);
+        warnings++;
+        return;
+      }
+
+      const dciIncoming = isNum(axRec.dsci) ? axRec.dsci : null;
+      if (isNum(dciIncoming)) dciUpdates.set(axEntry.axle, dciIncoming);
+
+      const pair = [
+        { side: 'D', wheelObj: axEntry.axle.R, dia: axRec.diaD, sd: axRec.sdD, sh: axRec.shD, qr: axRec.qrD, def: axRec.defD },
+        { side: 'I', wheelObj: axEntry.axle.L, dia: axRec.diaI, sd: axRec.sdI, sh: axRec.shI, qr: axRec.qrI, def: axRec.defI }
+      ];
+
+      pair.forEach(pw => {
+        const dia = isNum(pw.dia) ? pw.dia : pw.wheelObj.dia;
+        const sd = isNum(pw.sd) ? pw.sd : pw.wheelObj.sd;
+        const sh = isNum(pw.sh) ? pw.sh : pw.wheelObj.sh;
+        const qr = isNum(pw.qr) ? pw.qr : pw.wheelObj.qr;
+        const dci = isNum(dciIncoming) ? dciIncoming : axEntry.axle.dci;
+
+        let note = `OK`;
+        let sev = `ok`;
+        const badDecimal =
+          (isNum(sd) && (sd > 45 || sd <= 0)) ||
+          (isNum(sh) && (sh > 50 || sh <= 0)) ||
+          (isNum(qr) && (qr > 25 || qr <= 0)) ||
+          (isNum(dia) && (dia > r.diaNom + 20 || dia < r.diaMin - 40)) ||
+          (isNum(dci) && (dci < 880 || dci > 980));
+
+        if (badDecimal) {
+          note = `Error decimal incoherente`;
+          sev = `crit`;
+          errors++;
+        } else if (isNum(dci) && (dci < r.dciMin || dci > r.dciMax)) {
+          note = `DCI fuera norma (${formatNum(dci)})`;
+          sev = `warn`;
+          warnings++;
+        } else if (pw.def) {
+          note = `Defecto ficha: ${pw.def}`;
+          sev = `warn`;
+          warnings++;
+        } else if (isNum(dia) && isNum(pw.wheelObj.dia) && (typeSel ? typeSel.value : `PV`) !== `DT`) {
+          const jump = round1(dia - pw.wheelObj.dia);
+          if (jump > 3.0) {
+            note = `Posible cambio eje (+${formatNum(jump)} mm)`;
+            sev = `warn`;
+            warnings++;
+          } else if (jump > 0.8) {
+            note = `Regresión Ø (+${formatNum(jump)} mm)`;
+            sev = `warn`;
+            warnings++;
+          }
+        } else if (kmRegression) {
+          note = `Km inferior al historial`;
+          sev = `warn`;
+        }
+
+        mappedRows.push({
+          item: { ...axEntry, wheel: pw.wheelObj },
+          eq: doc.code || doc.fileName,
+          dia, sd, sh, qr, dci,
+          dciUpdated: isNum(dciIncoming),
+          note,
+          sev
+        });
+      });
+    });
+  });
+
+  // Ordenar vista previa por número de eje ascendente y luego D/I
+  mappedRows.sort((a, b) => {
+    if (a.item.axle.axleNum !== b.item.axle.axleNum) return a.item.axle.axleNum - b.item.axle.axleNum;
+    return a.item.wheel.side === 'D' ? -1 : 1;
+  });
+
+  parsedEamCache = {
+    source: 'pdf',
+    unitId: unit.id,
+    mappedRows,
+    dciUpdates,
+    errors,
+    kmVal,
+    type: (typeSel ? typeSel.value : `PV`),
+    inspectionDate: latestDateIso || getTodayIso(),
+    ot: Array.from(ots).join('/'),
+    inspector: `${validDocs.length} PDF (${carRolesLoaded.join(', ')})`
+  };
+
+  const otTxt = ots.size ? ` · OT ${Array.from(ots).join('/')}` : '';
+  const dtTxt = latestDateIso ? ` · Fecha ${latestDateIso}` : '';
+  const unitMismatchTxt = mixedUnits
+    ? ` · ⛔ Has mezclado PDFs de unidades distintas (${detectedUnits.join(' y ')}). Quita los que no correspondan antes de volcar.`
+    : (detectedUnits.length === 1 && detectedUnits[0] !== unit.id
+        ? ` · ⚠ Los PDFs indican unidad ${detectedUnits[0]} pero tienes seleccionada ${unit.id}.`
+        : '');
+  const unmatchedTxt = unmatchedDocs.length ? ` · Sin correspondencia: ${unmatchedDocs.slice(0, 4).join(', ')}` : '';
+  const kmHint = !kmVal ? ` · Recuerda indicar el Odómetro actual (Km) antes de volcar.` : '';
+  const errHint = errors > 0 ? ` · Volcado bloqueado hasta corregir los errores.` : '';
+
+  sumBox.classList.remove('is-hidden');
+  sumBox.className = `callout ${errors > 0 ? 'callout-crit' : warnings > 0 || failedDocs.length ? 'callout-warn' : 'callout-ok'}`;
+  sumBox.innerHTML = `<p class="callout-title">${validDocs.length} ficha${validDocs.length > 1 ? 's' : ''} PDF leída${validDocs.length > 1 ? 's' : ''} → ${mappedRows.length} ruedas y ${dciUpdates.size} ejes (DCI) en unidad ${escapeHtml(unit.id)}</p><p class="callout-body">Avisos: ${warnings} · Errores: ${errors}${escapeHtml(otTxt)}${escapeHtml(dtTxt)}${escapeHtml(unitMismatchTxt)}${escapeHtml(unmatchedTxt)}${escapeHtml(kmHint)}${escapeHtml(errHint)}</p>`;
+
+  if (commitBtn) commitBtn.disabled = errors > 0 || !mappedRows.length;
+
+  if (mappedRows.length) {
+    prevBlk.classList.add('is-visible');
+    tbody.innerHTML = mappedRows.map(m => `
+      <tr>
+        <td>${escapeHtml(m.item.car.code)}</td>
+        <td class="mono-val">Eje ${m.item.axle.axleNum}</td>
+        <td class="mono-val">[${escapeHtml(m.item.wheel.side)}]</td>
+        <td class="mono-val sub-muted">${escapeHtml(m.eq)}</td>
+        <td class="num-col">${formatNum(m.dia)}</td>
+        <td class="num-col">${formatNum(m.sd)}</td>
+        <td class="num-col">${formatNum(m.sh)}</td>
+        <td class="num-col">${formatNum(m.qr)}</td>
+        <td class="num-col">${formatNum(m.dci)}${m.dciUpdated ? ' *' : ''}</td>
+        <td><span class="status-chip ${m.sev === 'crit' ? 'chip-crit' : m.sev === 'warn' ? 'chip-warn' : 'chip-ok'}">${escapeHtml(m.note)}</span></td>
+      </tr>
+    `).join('');
+  } else {
+    prevBlk.classList.remove('is-visible');
+  }
+}
+
+function onEamUnitChanged() {
+  syncEamKmInput();
+  refreshEamPreviewIfCached();
+}
+
+function refreshEamPreviewIfCached() {
+  if (loadedPdfDocs.length) {
+    buildPreviewFromLoadedPdfs();
+  } else if (parsedEamCache && parsedEamCache.source !== 'pdf') {
+    const ta = document.getElementById('eam-paste-area');
+    if (ta && ta.value.trim()) parseInforEamText();
+  }
+}
+
+function bindPdfDropzone() {
+  const dz = document.getElementById('pdf-dropzone');
+  if (!dz || dz.dataset.bound === 'true') return;
+  dz.dataset.bound = 'true';
+  ['dragenter', 'dragover'].forEach(evtName => {
+    dz.addEventListener(evtName, (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      dz.classList.add('is-dragover');
+    });
+  });
+  ['dragleave', 'drop'].forEach(evtName => {
+    dz.addEventListener(evtName, (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      dz.classList.remove('is-dragover');
+    });
+  });
+  dz.addEventListener('drop', (e) => {
+    const files = e.dataTransfer && e.dataTransfer.files ? Array.from(e.dataTransfer.files) : [];
+    if (files.length) processSelectedPdfFiles(files, loadedPdfDocs.length > 0);
+  });
+}
+
+
 function cleanInforEamNumber(raw) {
   let s = String(raw ?? '').trim();
   if (!s || s === '-' || s === '--') return NaN;
@@ -3337,6 +4023,8 @@ function clearInforEamInput() {
   if (ta) ta.value = ``;
   if (sumBox) sumBox.classList.add('is-hidden');
   if (prevBlk) prevBlk.classList.remove('is-visible');
+  loadedPdfDocs = [];
+  renderLoadedPdfPills();
   parsedEamCache = null;
 }
 
@@ -3361,6 +4049,8 @@ function parseInforEamText() {
     showToast(`Pega primero las filas de InforEAM o importa el Excel (.xlsx).`);
     return;
   }
+  loadedPdfDocs = [];
+  renderLoadedPdfPills();
 
   const rawLines = rawText.split(/\r?\n/).filter(l => l.trim().length > 0);
   if (!rawLines.length) return;
@@ -3569,10 +4259,14 @@ function parseInforEamText() {
       note = `Error decimal incoherente`;
       sev = `crit`;
       errors++;
-    } else if (isNum(dci) && (dci < r.dciMin || dci > r.dciMax)) {
-      note = `DCI fuera de ${r.dciMin}–${r.dciMax}`;
+    } else if (isNum(dci) && (dci < 880 || dci > 980)) {
+      note = `Error decimal DCI (${formatNum(dci)})`;
       sev = `crit`;
       errors++;
+    } else if (isNum(dci) && (dci < r.dciMin || dci > r.dciMax)) {
+      note = `DCI fuera norma (${formatNum(dci)})`;
+      sev = `warn`;
+      warnings++;
     } else if (rec && rec.defect) {
       note = `Defecto EAM: ${rec.defect}`;
       sev = `warn`;
@@ -3737,6 +4431,9 @@ function commitInforEamToUnit() {
   const stats = computeRawWheelStats(unit.cars);
   const otSuffix = parsedEamCache.ot ? ` · OT ${parsedEamCache.ot}` : ``;
   const inspSuffix = parsedEamCache.inspector ? ` · ${parsedEamCache.inspector}` : ``;
+  const srcLabel = parsedEamCache.source === 'pdf' ? `Fichas PDF InforEAM` : `Ingestión InforEAM`;
+  const rowCount = parsedEamCache.mappedRows.length;
+  const dciCount = parsedEamCache.dciUpdates ? parsedEamCache.dciUpdates.size : 0;
   unit.cycles.push({
     date: parsedEamCache.inspectionDate || getTodayIso(),
     km: unit.km,
@@ -3745,14 +4442,15 @@ function commitInforEamToUnit() {
     avgDia: stats.avgDia,
     minSd: stats.minSd,
     minQr: stats.minQr,
-    note: `Ingestión InforEAM (${parsedEamCache.mappedRows.length} ruedas${otSuffix}${inspSuffix})`
+    note: `${srcLabel} (${rowCount} ruedas${otSuffix}${inspSuffix})`
   });
 
   appState.activeUnitId = unit.id;
+  clearInforEamInput();
   populateUnitSelectors();
   renderAllActiveViews();
   persistState([unit.id]);
-  showToast(`Volcadas ${parsedEamCache.mappedRows.length} ruedas y ${parsedEamCache.dciUpdates.size} ejes desde InforEAM en ${unit.id}.`);
+  showToast(`Volcadas ${rowCount} ruedas y ${dciCount} ejes en ${unit.id}.`);
 }
 
 /* TAB 6: SIMULADOR DE TORNO DE FOSO */
@@ -4513,6 +5211,11 @@ function bindDelegatedEvents() {
       removeFlatIncident(removeFlatBtn.dataset.removeFlat);
       return;
     }
+    const removePdfBtn = e.target.closest('[data-remove-pdf]');
+    if (removePdfBtn) {
+      removeLoadedPdf(parseInt(removePdfBtn.dataset.removePdf, 10));
+      return;
+    }
     const modal = document.getElementById('sheets-modal');
     if (modal && e.target === modal) {
       closeSheetsModal();
@@ -4576,6 +5279,7 @@ async function initApp() {
   sheetsConfig = loadSavedSheetsConfig();
 
   bindDelegatedEvents();
+  bindPdfDropzone();
   populateUnitSelectors();
   updateStorageStatusPill();
 
