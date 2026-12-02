@@ -853,7 +853,7 @@ table.data-table .num-col {
       <button type="button" class="btn btn-sm" onclick="openSheetsModal()">Google Sheets / Drive</button>
       <button type="button" class="btn btn-sm" onclick="exportJsonBackup()">Exportar JSON</button>
       <button type="button" class="btn btn-sm" onclick="triggerImportJson()">Importar JSON</button>
-      <button type="button" class="btn btn-sm btn-warning" id="btn-reset-data" onclick="handleResetFleetData(this)" title="Vacía todas las mediciones e históricos para empezar desde 0 con datos reales">Poner Flota a 0</button>
+      <button type="button" class="btn btn-sm btn-warning is-hidden" id="btn-reset-data" onclick="handleResetFleetData(this)" title="Vacía todas las mediciones e históricos para empezar desde 0 con datos reales">Poner Flota a 0</button>
       <input type="file" id="json-file-input" accept=".json,application/json" class="hidden-input" onchange="handleImportJsonFile(event)">
     </div>
   </header>
@@ -1479,7 +1479,7 @@ function escapeHtml(val) {
 const SERIES_RULES = {
   '8100_3': {
     label: `S.8100 (3c)`,
-    fullName: `Serie 8100 · Composición 3 coches`,
+    fullName: `Serie 8100x3`,
     diaNom: 860, diaMin: 800, diaWarn: 818, diaAlert: 806,
     sdNom: 32.5, sdMin: 22.0, sdWarn: 25.0,
     shNom: 28.0, shMax: 31.5, shWarn: 30.5, shMin: 27.5,
@@ -1491,7 +1491,7 @@ const SERIES_RULES = {
   },
   '8100_4': {
     label: `S.8100 (4c)`,
-    fullName: `Serie 8100 · Composición 4 coches`,
+    fullName: `Serie 8100x4`,
     diaNom: 860, diaMin: 800, diaWarn: 818, diaAlert: 806,
     sdNom: 32.5, sdMin: 22.0, sdWarn: 25.0,
     shNom: 28.0, shMax: 31.5, shWarn: 30.5, shMin: 27.5,
@@ -1503,7 +1503,7 @@ const SERIES_RULES = {
   },
   '7100': {
     label: `S.7100`,
-    fullName: `Serie 7100 · Composición 2 coches`,
+    fullName: `Serie 7100`,
     diaNom: 860, diaMin: 800, diaWarn: 818, diaAlert: 806,
     sdNom: 32.5, sdMin: 24.0, sdWarn: 25.5,
     shNom: 28.0, shMax: 31.5, shWarn: 30.5, shMin: 27.5,
@@ -1515,19 +1515,19 @@ const SERIES_RULES = {
   },
   '1100': {
     label: `S.1100 Metro`,
-    fullName: `Serie 1100 · Metro de Palma (4 coches)`,
+    fullName: `Serie 1100`,
     diaNom: 850, diaMin: 790, diaWarn: 808, diaAlert: 798,
     sdNom: 32.5, sdMin: 22.0, sdWarn: 25.0,
     shNom: 28.0, shMax: 36.0, shWarn: 34.5, shMin: 27.5,
     qrMin: 6.5, qrWarn: 7.5, qrNom: 10.5,
     dciMin: 928.0, dciMax: 932.0, dciNom: 930.0,
-    maxDeltaAxle: 1.5, maxDeltaBogie: 3.0, maxDeltaCar: 8.4, maxDeltaUnit: 10.0,
+    maxDeltaAxle: 2.0, maxDeltaBogie: 5.0, maxDeltaCar: 8.4, maxDeltaUnit: 10.0,
     econTriggerDia: 810, econSdMin: 28.5, econSdMax: 30.0,
     defaultKmDay: 210, im1Interval: 20000, im2Interval: 40000
   },
   '9100': {
     label: `S.9100 Tram`,
-    fullName: `Serie 9100 · Tren-Tram (A-B-C, B suspendido)`,
+    fullName: `Serie 9100`,
     diaNom: 720, diaMin: 660, diaWarn: 678, diaAlert: 666,
     sdNom: 29.91, sdMin: 25.0, sdWarn: 26.5,
     shNom: 28.5, shMax: 36.0, shWarn: 34.5, shMin: 28.0,
@@ -1568,12 +1568,12 @@ const FLEET_BLUEPRINT = [
   { id: `1.104`, comp: `1107-1207-1208-1108`, series: `1100`, cars: [`M1 (1107)`, `R1 (1207)`, `R2 (1208)`, `M2 (1108)`], plates: [`1107`, `1207`, `1208`, `1108`], preset: `healthy` },
   { id: `1.105`, comp: `1109-1209-1210-1110`, series: `1100`, cars: [`M1 (1109)`, `R1 (1209)`, `R2 (1210)`, `M2 (1110)`], plates: [`1109`, `1209`, `1210`, `1110`], preset: `crit_sd` },
 
-  { id: `9.101`, comp: `9101-9201-9102`, series: `9100`, cars: [`Coche A (9101)`, `Coche B (9201)`, `Coche C (9102)`], plates: [`9101`, `9201`, `9102`], suspendedCarIndex: 1, preset: `healthy` },
-  { id: `9.102`, comp: `9103-9202-9104`, series: `9100`, cars: [`Coche A (9103)`, `Coche B (9202)`, `Coche C (9104)`], plates: [`9103`, `9202`, `9104`], suspendedCarIndex: 1, preset: `midlife` },
-  { id: `9.103`, comp: `9105-9203-9106`, series: `9100`, cars: [`Coche A (9105)`, `Coche B (9203)`, `Coche C (9106)`], plates: [`9105`, `9203`, `9106`], suspendedCarIndex: 1, preset: `warn_sd` },
-  { id: `9.104`, comp: `9107-9204-9108`, series: `9100`, cars: [`Coche A (9107)`, `Coche B (9204)`, `Coche C (9108)`], plates: [`9107`, `9204`, `9108`], suspendedCarIndex: 1, preset: `healthy` },
-  { id: `9.105`, comp: `9109-9205-9110`, series: `9100`, cars: [`Coche A (9109)`, `Coche B (9205)`, `Coche C (9110)`], plates: [`9109`, `9205`, `9110`], suspendedCarIndex: 1, preset: `crit_life` },
-  { id: `9.106`, comp: `9111-9206-9112`, series: `9100`, cars: [`Coche A (9111)`, `Coche B (9206)`, `Coche C (9112)`], plates: [`9111`, `9206`, `9112`], suspendedCarIndex: 1, preset: `healthy` }
+  { id: `9.101`, comp: `9101-9201-9102`, series: `9100`, cars: [`Coche A (9101)`, `Coche B (9201)`, `Coche C (9102)`], plates: [`9101`, `9201`, `9102`], bogiesPerCar: [1, 2, 1], globalBogieNumbering: true, preset: `healthy` },
+  { id: `9.102`, comp: `9103-9202-9104`, series: `9100`, cars: [`Coche A (9103)`, `Coche B (9202)`, `Coche C (9104)`], plates: [`9103`, `9202`, `9104`], bogiesPerCar: [1, 2, 1], globalBogieNumbering: true, preset: `midlife` },
+  { id: `9.103`, comp: `9105-9203-9106`, series: `9100`, cars: [`Coche A (9105)`, `Coche B (9203)`, `Coche C (9106)`], plates: [`9105`, `9203`, `9106`], bogiesPerCar: [1, 2, 1], globalBogieNumbering: true, preset: `warn_sd` },
+  { id: `9.104`, comp: `9107-9204-9108`, series: `9100`, cars: [`Coche A (9107)`, `Coche B (9204)`, `Coche C (9108)`], plates: [`9107`, `9204`, `9108`], bogiesPerCar: [1, 2, 1], globalBogieNumbering: true, preset: `healthy` },
+  { id: `9.105`, comp: `9109-9205-9110`, series: `9100`, cars: [`Coche A (9109)`, `Coche B (9205)`, `Coche C (9110)`], plates: [`9109`, `9205`, `9110`], bogiesPerCar: [1, 2, 1], globalBogieNumbering: true, preset: `crit_life` },
+  { id: `9.106`, comp: `9111-9206-9112`, series: `9100`, cars: [`Coche A (9111)`, `Coche B (9206)`, `Coche C (9112)`], plates: [`9111`, `9206`, `9112`], bogiesPerCar: [1, 2, 1], globalBogieNumbering: true, preset: `healthy` }
 ];
 
 let appState = {
@@ -1627,24 +1627,30 @@ function buildEmptyFleetUnits() {
     const r = SERIES_RULES[bp.series];
     const cars = [];
     let globalAxle = 1;
+    let globalBogie = 1;
     bp.cars.forEach((carLabel, cIdx) => {
-      if (bp.suspendedCarIndex === cIdx) {
+      const bogieCount = Array.isArray(bp.bogiesPerCar)
+        ? (bp.bogiesPerCar[cIdx] ?? 0)
+        : (bp.suspendedCarIndex === cIdx ? 0 : 2);
+      if (bogieCount <= 0) {
         cars.push({ code: carLabel, plate: bp.plates[cIdx], suspended: true, bogies: [] });
         return;
       }
       const bogies = [];
-      for (let b = 1; b <= 2; b++) {
+      for (let b = 1; b <= bogieCount; b++) {
+        const bNum = bp.globalBogieNumbering ? globalBogie : b;
         const axles = [];
         for (let a = 1; a <= 2; a++) {
           axles.push({
             axleNum: globalAxle,
             dci: null,
-            R: { key: `C${cIdx}_B${b}_A${globalAxle}_R`, side: `D`, dia: null, sd: null, sh: null, qr: null },
-            L: { key: `C${cIdx}_B${b}_A${globalAxle}_L`, side: `I`, dia: null, sd: null, sh: null, qr: null }
+            R: { key: `C${cIdx}_B${bNum}_A${globalAxle}_R`, side: `D`, dia: null, sd: null, sh: null, qr: null },
+            L: { key: `C${cIdx}_B${bNum}_A${globalAxle}_L`, side: `I`, dia: null, sd: null, sh: null, qr: null }
           });
           globalAxle++;
         }
-        bogies.push({ bogieNum: b, label: `Bogie ${b}`, axles });
+        bogies.push({ bogieNum: bNum, label: `Bogie ${bNum}`, axles });
+        globalBogie++;
       }
       cars.push({ code: carLabel, plate: bp.plates[cIdx], suspended: false, bogies });
     });
@@ -1660,6 +1666,107 @@ function buildEmptyFleetUnits() {
       flatIncidents: []
     };
   });
+}
+
+/* Migración automática de estructura S.9100 (A: Bogie 1 · B: Bogies 2 y 3 · C: Bogie 4)
+   Conserva todas las cotas reales ya guardadas en localStorage, Google Sheets o JSON */
+function normalizeUnitStructure(unit) {
+  if (!unit || unit.series !== '9100' || !Array.isArray(unit.cars)) return false;
+
+  const isTarget9100 =
+    unit.cars.length === 3 &&
+    !unit.cars[0].suspended && !unit.cars[1].suspended && !unit.cars[2].suspended &&
+    Array.isArray(unit.cars[0].bogies) && unit.cars[0].bogies.length === 1 &&
+    Array.isArray(unit.cars[1].bogies) && unit.cars[1].bogies.length === 2 &&
+    Array.isArray(unit.cars[2].bogies) && unit.cars[2].bogies.length === 1 &&
+    unit.cars[0].bogies[0].bogieNum === 1 &&
+    unit.cars[1].bogies[0].bogieNum === 2 &&
+    unit.cars[1].bogies[1].bogieNum === 3 &&
+    unit.cars[2].bogies[0].bogieNum === 4;
+
+  if (isTarget9100) return false;
+
+  const existingAxlesByNum = new Map();
+  const existingAxlesOrdered = [];
+  unit.cars.forEach(car => {
+    (car.bogies || []).forEach(bogie => {
+      (bogie.axles || []).forEach(axle => {
+        existingAxlesOrdered.push(axle);
+        if (isNum(axle.axleNum) && !existingAxlesByNum.has(axle.axleNum)) {
+          existingAxlesByNum.set(axle.axleNum, axle);
+        }
+      });
+    });
+  });
+
+  const bp = FLEET_BLUEPRINT.find(item => item.id === unit.id);
+  const carCodes = [
+    (unit.cars[0] && unit.cars[0].code) || (bp ? bp.cars[0] : 'Coche A'),
+    (unit.cars[1] && unit.cars[1].code) || (bp ? bp.cars[1] : 'Coche B'),
+    (unit.cars[2] && unit.cars[2].code) || (bp ? bp.cars[2] : 'Coche C')
+  ];
+  const carPlates = [
+    (unit.cars[0] && unit.cars[0].plate) || (bp ? bp.plates[0] : 'A'),
+    (unit.cars[1] && unit.cars[1].plate) || (bp ? bp.plates[1] : 'B'),
+    (unit.cars[2] && unit.cars[2].plate) || (bp ? bp.plates[2] : 'C')
+  ];
+
+  const layout = [
+    { cIdx: 0, bogieNums: [1] },
+    { cIdx: 1, bogieNums: [2, 3] },
+    { cIdx: 2, bogieNums: [4] }
+  ];
+
+  let globalAxle = 1;
+  unit.cars = layout.map(spec => {
+    const bogies = spec.bogieNums.map(bNum => {
+      const axles = [];
+      for (let a = 0; a < 2; a++) {
+        const prev = existingAxlesByNum.get(globalAxle) || existingAxlesOrdered[globalAxle - 1] || null;
+        const prevR = prev && prev.R ? prev.R : {};
+        const prevL = prev && prev.L ? prev.L : {};
+        axles.push({
+          axleNum: globalAxle,
+          dci: isNum(prev && prev.dci) ? prev.dci : null,
+          R: {
+            key: `C${spec.cIdx}_B${bNum}_A${globalAxle}_R`,
+            side: `D`,
+            dia: isNum(prevR.dia) ? prevR.dia : null,
+            sd: isNum(prevR.sd) ? prevR.sd : null,
+            sh: isNum(prevR.sh) ? prevR.sh : null,
+            qr: isNum(prevR.qr) ? prevR.qr : null
+          },
+          L: {
+            key: `C${spec.cIdx}_B${bNum}_A${globalAxle}_L`,
+            side: `I`,
+            dia: isNum(prevL.dia) ? prevL.dia : null,
+            sd: isNum(prevL.sd) ? prevL.sd : null,
+            sh: isNum(prevL.sh) ? prevL.sh : null,
+            qr: isNum(prevL.qr) ? prevL.qr : null
+          }
+        });
+        globalAxle++;
+      }
+      return { bogieNum: bNum, label: `Bogie ${bNum}`, axles };
+    });
+    return {
+      code: carCodes[spec.cIdx],
+      plate: carPlates[spec.cIdx],
+      suspended: false,
+      bogies
+    };
+  });
+
+  return true;
+}
+
+function normalizeAllFleetUnits(units) {
+  if (!Array.isArray(units)) return [];
+  const migratedIds = [];
+  units.forEach(u => {
+    if (normalizeUnitStructure(u)) migratedIds.push(u.id);
+  });
+  return migratedIds;
 }
 
 function buildInitialFleetUnits() {
@@ -3596,9 +3703,11 @@ function buildPreviewFromLoadedPdfs() {
   activeCars.forEach(c => {
     if (c.role) carByRole.set(c.role, c);
   });
-  // Compatibilidad S.9100 si una ficha usara M1/M2 en lugar de A/C
+  // Compatibilidad S.9100 si una ficha usara M1/N1/R1/M2 en lugar de A/B/C
   if (unit.series === '9100') {
     if (carByRole.has('A') && !carByRole.has('M1')) carByRole.set('M1', carByRole.get('A'));
+    if (carByRole.has('B') && !carByRole.has('N1')) carByRole.set('N1', carByRole.get('B'));
+    if (carByRole.has('B') && !carByRole.has('R1')) carByRole.set('R1', carByRole.get('B'));
     if (carByRole.has('C') && !carByRole.has('M2')) carByRole.set('M2', carByRole.get('C'));
   }
 
@@ -3640,7 +3749,10 @@ function buildPreviewFromLoadedPdfs() {
     doc.axles.forEach((axRec, rowIdx) => {
       let axEntry = null;
       if (matchedCar) {
-        axEntry = carAxles.find(a => a.axle.axleNum === axRec.axleNum) || carAxles[rowIdx] || null;
+        axEntry =
+          carAxles.find(a => a.axle.axleNum === axRec.axleNum) ||
+          (doc.axles.length <= carAxles.length ? carAxles[rowIdx] : allAxlesMap.get(axRec.axleNum)) ||
+          null;
       } else {
         axEntry = allAxlesMap.get(axRec.axleNum) || null;
       }
@@ -4876,9 +4988,13 @@ async function pullUnitsFromSheets(silent = false) {
           if (!merged.some(u => u.id === id)) merged.push(remoteU);
         });
         appState.units = merged;
+        const migratedRemote = normalizeAllFleetUnits(appState.units);
         saveFleetLocalOnly();
         populateUnitSelectors();
         renderAllActiveViews();
+        if (migratedRemote.length && sheetsConfig && sheetsConfig.autoSync) {
+          pushUnitsToSheets(appState.units.filter(u => migratedRemote.includes(u.id)), false);
+        }
       }
       if (!silent) showToast(`Sincronizadas ${remoteMap.size} unidades desde Google Sheets.`);
     } else if (!silent) {
@@ -5109,6 +5225,7 @@ function handleImportJsonFile(event) {
         fleetSort: incoming.fleetSort || appState.fleetSort,
         units: incoming.units
       };
+      normalizeAllFleetUnits(appState.units);
       populateUnitSelectors();
       renderAllActiveViews();
       updateStorageStatusPill();
@@ -5274,6 +5391,11 @@ async function initApp() {
     }
   } catch (err) {
     /* keep default fleet */
+  }
+
+  const migratedLocal = normalizeAllFleetUnits(appState.units);
+  if (migratedLocal.length) {
+    saveFleetLocalOnly();
   }
 
   sheetsConfig = loadSavedSheetsConfig();
